@@ -18,6 +18,8 @@ export class Publisher {
   private components = new Map<string, Set<string>>();
   /** Component keys found in retained discovery messages of an earlier run, by config topic. */
   private learned = new Map<string, Set<string>>();
+  /** State topics named in those retained messages, to clear them together with the config. */
+  private learnedStates = new Map<string, string[]>();
   private last?: Snapshot;
   private online = false;
 
@@ -34,11 +36,32 @@ export class Publisher {
    */
   learn(topic: string, payload: string): void {
     try {
-      const comps = (JSON.parse(payload) as { components?: Record<string, unknown> }).components;
-      if (comps) this.learned.set(topic, new Set(Object.keys(comps)));
+      const comps = (JSON.parse(payload) as { components?: Record<string, { state_topic?: string }> }).components;
+      if (comps) {
+        this.learned.set(topic, new Set(Object.keys(comps)));
+        const states = new Set(Object.values(comps).map(c => c?.state_topic).filter((t): t is string => typeof t === 'string'));
+        this.learnedStates.set(topic, [...states]);
+      }
     } catch {
       // not ours or empty: ignore
     }
+  }
+
+  /**
+   * Clear retained discovery messages from an earlier run that no device claimed (for example devices
+   * announced under an old id scheme). Call it once the retained messages had time to arrive.
+   */
+  async pruneOrphans(): Promise<number> {
+    let n = 0;
+    for (const topic of [...this.learned.keys()]) {
+      log.info(`Removing the old discovery message ${topic}`);
+      await this.mqtt.publish(topic, '', { retain: true, qos: 1 });
+      for (const state of this.learnedStates.get(topic) ?? []) await this.mqtt.publish(state, '', { retain: true, qos: 1 });
+      this.learned.delete(topic);
+      this.learnedStates.delete(topic);
+      n++;
+    }
+    return n;
   }
 
   /** Publish bridge availability. */

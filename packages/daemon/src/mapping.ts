@@ -307,7 +307,7 @@ export function panelAsDevice(p: Panel): Device {
   set('ac_ok', p.acOk);
   set('gsm_ok', p.gsmOk);
   set('rssi', p.rssi);
-  return { id: PANEL_ID, type: -1, typeName: 'Control panel', family: 'panel', name: 'Lupusec panel', values: v };
+  return { id: PANEL_ID, panelId: PANEL_ID, type: -1, typeName: 'Control panel', family: 'panel', name: 'Lupusec panel', values: v };
 }
 
 export function panelSpecs(device: Device, exposeDiagnostics: boolean, controls: ReadonlySet<Control> = new Set()): EntitySpec[] {

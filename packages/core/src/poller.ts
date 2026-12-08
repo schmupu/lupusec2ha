@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import type { LupusecClient } from './client.js';
-import { applyNukiDoorLink, normalizeDevice, normalizePanel } from './parse.js';
+import { applyNukiDoorLink, normalizeDevice, normalizePanel, rekeyDevices } from './parse.js';
 import type { Device, RawRow, Snapshot } from './types.js';
 
 export interface PollerOptions {
@@ -122,7 +122,7 @@ export class Poller extends EventEmitter<PollerEvents> {
       if (device) devices.set(id, device);
     }
     if (this.opts.nukiDoorLinks) applyNukiDoorLink(devices, this.opts.nukiDoorLinks);
-    return { panel, devices, timestamp: Date.now() };
+    return { panel, devices: rekeyDevices(devices), timestamp: Date.now() };
   }
 
   private setOnline(value: boolean): void {

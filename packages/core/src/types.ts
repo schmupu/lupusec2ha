@@ -5,8 +5,13 @@ export type Scalar = string | number | boolean;
 
 /** A device after normalisation of the raw Lupusec fields. */
 export interface Device {
-  /** Id as reported by the panel, e.g. `RF:025b2510` or `ZS:ba0e01`. */
+  /**
+   * Stable id: `<area>-<zone, 3 digits>-<type, 2 digits>`, e.g. `1-046-74`. Zigbee devices get a new panel id
+   * when they join the network again, area, zone and type stay. Falls back to the panel id without area/zone.
+   */
   id: string;
+  /** Id as reported by the panel, e.g. `RF:025b2510` or `ZS:ba0e01`. It can change; commands use it. */
+  panelId: string;
   type: number;
   typeName: string;
   family: string;

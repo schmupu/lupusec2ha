@@ -127,6 +127,24 @@ describe('control entities', () => {
 });
 
 describe('Publisher with retained discovery from an earlier run', () => {
+  it('clears discovery messages under an old id that no device claims, with their state topics', async () => {
+    const sent: { topic: string; payload: string }[] = [];
+    const { Publisher } = await import('../src/publisher.js');
+    const { configTopic } = await import('../src/discovery.js');
+    const pub = new Publisher({ publish: (t, p) => void sent.push({ topic: t, payload: p }) }, topics, false, new Set<Control>(['switch']));
+    const oldTopic = configTopic(topics, 'ZS:old001');
+    pub.learn(oldTopic, JSON.stringify({ components: { relay: { state_topic: 'lupusec2ha/lupusec/ZS_old001/state' } } }));
+    pub.learn(configTopic(topics, plug.id), JSON.stringify({ components: { relay: {}, switch: {} } }));
+    await pub.handle({ panel: normalizePanel(f.panelCond), devices: new Map([[plug.id, plug]]), timestamp: 0 });
+    sent.length = 0;
+    expect(await pub.pruneOrphans()).toBe(1);
+    expect(sent).toEqual([
+      { topic: oldTopic, payload: '' },
+      { topic: 'lupusec2ha/lupusec/ZS_old001/state', payload: '' },
+    ]);
+    expect(await pub.pruneOrphans()).toBe(0);
+  });
+
   it('clears the device config first when a learned component is gone', async () => {
     const sent: { topic: string; payload: string }[] = [];
     const { Publisher } = await import('../src/publisher.js');

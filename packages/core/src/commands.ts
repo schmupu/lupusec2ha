@@ -44,7 +44,7 @@ export function planCommand(device: Device | undefined, cmd: Command): Action[] 
     case 'brightness': {
       const d = need(device, ['type_dimmer', 'type_hue'], cmd.kind);
       const level = Math.min(100, Math.max(0, Math.round(cmd.percent)));
-      return [{ path: '/action/deviceSwitchDimmerPost', form: { id: d.id, level } }];
+      return [{ path: '/action/deviceSwitchDimmerPost', form: { id: d.panelId, level } }];
     }
     case 'color': {
       const d = need(device, ['type_hue'], cmd.kind);
@@ -76,7 +76,7 @@ export function planCommand(device: Device | undefined, cmd: Command): Action[] 
     case 'lock': {
       const d = need(device, ['type_nuki'], cmd.kind);
       const action = { unlock: 1, lock: 2, open: 3 }[cmd.action];
-      return [{ path: '/action/nukiCmd', form: { id: d.id, action } }];
+      return [{ path: '/action/nukiCmd', form: { id: d.panelId, action } }];
     }
     case 'arm':
       return [{ path: '/action/panelCondPost', form: { area: cmd.area, mode: cmd.mode } }];
@@ -85,7 +85,7 @@ export function planCommand(device: Device | undefined, cmd: Command): Action[] 
 
 const thermo = (d: Device, act: string, extra: Record<string, number>): Action => ({
   path: '/action/deviceEditThermoPost',
-  form: { id: d.id, act, ...extra },
+  form: { id: d.panelId, act, ...extra },
 });
 
 export interface RunOptions {

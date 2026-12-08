@@ -116,6 +116,7 @@ export function normalizeDevice(raw: RawRow): Device | undefined {
 
   return {
     id,
+    panelId: id,
     type,
     typeName: info.name,
     family: info.family,
@@ -124,6 +125,32 @@ export function normalizeDevice(raw: RawRow): Device | undefined {
     zone: toNumber(raw.zone ?? raw.szone),
     values: v,
   };
+}
+
+const pad = (n: number, width: number): string => String(n).padStart(width, '0');
+
+/** `<area>-<zone>-<type>`, e.g. `1-046-74`. Without area and zone the panel id is used. */
+export function stableId(d: Pick<Device, 'panelId' | 'area' | 'zone' | 'type'>): string {
+  if (d.area === undefined || d.zone === undefined) return d.panelId;
+  return `${d.area}-${pad(d.zone, 3)}-${pad(d.type, 2)}`;
+}
+
+/**
+ * Key the devices by their stable id. Should two devices end up with the same id (a configuration problem),
+ * the later one by panel id gets a numbered suffix so that none of them is lost.
+ */
+export function rekeyDevices(byPanelId: Map<string, Device>, onClash?: (id: string, panelId: string) => void): Map<string, Device> {
+  const out = new Map<string, Device>();
+  for (const panelId of [...byPanelId.keys()].sort()) {
+    const d = byPanelId.get(panelId)!;
+    let id = stableId(d);
+    for (let n = 2; out.has(id); n++) {
+      onClash?.(id, panelId);
+      id = `${stableId(d)}-${n}`;
+    }
+    out.set(id, { ...d, id });
+  }
+  return out;
 }
 
 /** Brightness in percent. -1 means unknown; the status text ("{WEB_MSG_DIMMER_ON} 80") is the fallback. */

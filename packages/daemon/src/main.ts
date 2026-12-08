@@ -111,9 +111,15 @@ async function run(): Promise<void> {
   });
 
   let errorLogged = 0;
+  let pruneScheduled = false;
   poller.on('snapshot', s => {
     errorLogged = 0;
     latest = s;
+    if (!pruneScheduled) {
+      // Retained discovery messages of an earlier run arrive shortly after the connect; then clear what nobody claimed.
+      pruneScheduled = true;
+      setTimeout(() => void publisher.pruneOrphans().catch(e => log.error('cleanup failed', e)), 10_000).unref();
+    }
     // `latest` stays the panel's own view (commands are planned from it); Home Assistant sees the expected values.
     publisher.handle(expectations.apply(s)).catch(e => log.error('publish failed', e));
   });

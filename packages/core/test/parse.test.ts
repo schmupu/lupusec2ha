@@ -1,6 +1,49 @@
 import { describe, expect, it } from 'vitest';
-import { applyNukiDoorLink, normalizeDevice, normalizePanel, parseLupusecJson } from '../src/index.js';
+import { applyNukiDoorLink, normalizeDevice, normalizePanel, parseLupusecJson, planCommand, rekeyDevices, stableId } from '../src/index.js';
 import * as f from './fixtures.js';
+
+describe('stable ids', () => {
+  const row = (sid: string, zone: number, type = 74, area = 1) => ({ sid, type, name: sid, area, zone });
+
+  it('builds area-zone-type from the panel row and keeps the panel id', () => {
+    const d = normalizeDevice(row('ZS:2a4f01', 46))!;
+    expect(d.panelId).toBe('ZS:2a4f01');
+    expect(stableId(d)).toBe('1-046-74');
+    expect(stableId({ ...d, type: 5, zone: 7 })).toBe('1-007-05');
+  });
+
+  it('uses the panel id when area or zone are missing', () => {
+    const d = normalizeDevice({ sid: 'RF:1', type: 4, name: 'x' })!;
+    expect(stableId(d)).toBe('RF:1');
+  });
+
+  it('a new panel id with the same area, zone and type is the same device', () => {
+    const before = rekeyDevices(new Map([['ZS:2a4f01', normalizeDevice(row('ZS:2a4f01', 46))!]]));
+    const after = rekeyDevices(new Map([['ZS:9999ab', normalizeDevice(row('ZS:9999ab', 46))!]]));
+    expect([...before.keys()]).toEqual(['1-046-74']);
+    expect([...after.keys()]).toEqual(['1-046-74']);
+    expect(after.get('1-046-74')!.panelId).toBe('ZS:9999ab');
+  });
+
+  it('a clash gets a suffix instead of losing a device', () => {
+    const clashes: string[] = [];
+    const out = rekeyDevices(
+      new Map([['ZS:a', normalizeDevice(row('ZS:a', 5))!], ['ZS:b', normalizeDevice(row('ZS:b', 5))!]]),
+      id => clashes.push(id),
+    );
+    expect([...out.keys()]).toEqual(['1-005-74', '1-005-74-2']);
+    expect(clashes).toEqual(['1-005-74']);
+  });
+});
+
+describe('commands use the panel id', () => {
+  it('sends the panel id even though the device is known by its stable id', () => {
+    const d = { ...normalizeDevice({ sid: 'ZS:2a4f01', type: 74, name: 'LED', area: 1, zone: 46 })!, id: '1-046-74' };
+    const actions = planCommand(d, { kind: 'brightness', percent: 50 });
+    expect(JSON.stringify(actions)).toContain('ZS:2a4f01');
+    expect(JSON.stringify(actions)).not.toContain('1-046-74');
+  });
+});
 
 describe('normalizeDevice', () => {
   it('maps a closed and an open door contact (status_ex true = open)', () => {
