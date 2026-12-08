@@ -1,7 +1,7 @@
 import { runCommand, type Command, type Device, type LupusecClient, type Snapshot } from '@lupusec2ha/core';
 import { parseCmdTopic, safeId, type TopicConfig } from './discovery.js';
 import { log } from './log.js';
-import { expectedBy, type Expectations } from './expectations.js';
+import { expectedBy, type Expected, type Expectations } from './expectations.js';
 import type { Control } from './mapping.js';
 
 const ARM_MODES: Record<string, 0 | 1 | 2 | 3 | 4> = { DISARM: 0, ARM_AWAY: 1, ARM_HOME: 2, ARM_NIGHT: 3, ARM_CUSTOM_BYPASS: 4 };
@@ -10,6 +10,9 @@ const LOCK: Record<string, 'lock' | 'unlock' | 'open'> = { LOCK: 'lock', UNLOCK:
 const THERMO: Record<string, 'off' | 'manual' | 'auto'> = { off: 'off', heat: 'manual', auto: 'auto' };
 
 /** Commands that change continuously (sliders) are sent only after the value has settled. */
+/** Commands that already switch a light on. */
+const LIGHT_VALUE = new Set(['brightness', 'color', 'colortemp']);
+
 const DEBOUNCED = new Set(['brightness', 'color', 'colortemp', 'setpoint']);
 
 export interface HandlerOptions {
@@ -18,6 +21,8 @@ export interface HandlerOptions {
   delayMs: number;
   /** Values a command should produce are shown until the panel confirms them. */
   expectations?: Expectations;
+  /** Called as soon as a command is accepted, so that the expected state can be published at once. */
+  onAccepted?: () => void;
   /** Called after a command was sent, to read back the new state. */
   afterCommand: () => void;
 }
@@ -53,13 +58,23 @@ export class CommandHandler {
       log.warn(`Control "${parsed.control}" is not enabled, ignoring ${topic}`);
       return;
     }
-    if (DEBOUNCED.has(t.name) && this.opts.delayMs > 0) {
-      const key = `${t.safeId}:${t.name}`;
+    const expected = expectedBy(device, parsed.command);
+    this.opts.expectations?.expect(expected);
+    this.opts.onAccepted?.();
+    const key = `${t.safeId}:${t.name}`;
+    // A light that is switched on together with brightness or colour is switched on by those commands already.
+    // Dropping the extra "on" saves a slow round trip to the panel (about a second each).
+    if (t.name !== 'power' && LIGHT_VALUE.has(t.name)) {
+      clearTimeout(this.timers.get(`${t.safeId}:power`));
+      this.timers.delete(`${t.safeId}:power`);
+    }
+    const lightOn = t.name === 'power' && parsed.control === 'light' && parsed.command.kind === 'power' && parsed.command.on;
+    if ((DEBOUNCED.has(t.name) || lightOn) && this.opts.delayMs > 0) {
       clearTimeout(this.timers.get(key));
-      this.timers.set(key, setTimeout(() => void this.send(device, parsed.command, topic), this.opts.delayMs));
+      this.timers.set(key, setTimeout(() => { this.timers.delete(key); void this.send(device, parsed.command, topic, expected); }, this.opts.delayMs));
       return;
     }
-    await this.send(device, parsed.command, topic);
+    await this.send(device, parsed.command, topic, expected);
   }
 
   stop(): void {
@@ -67,9 +82,7 @@ export class CommandHandler {
     this.timers.clear();
   }
 
-  private async send(device: Device | undefined, command: Command, topic: string): Promise<void> {
-    const expected = expectedBy(device, command);
-    this.opts.expectations?.expect(expected);
+  private async send(device: Device | undefined, command: Command, topic: string, expected: Expected[]): Promise<void> {
     try {
       log.info(`Command ${topic}: ${JSON.stringify(command)}`);
       const ok = await runCommand(this.client, device, command);

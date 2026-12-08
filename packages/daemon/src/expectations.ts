@@ -90,9 +90,9 @@ export function expectedBy(device: Device | undefined, cmd: Command): Expected[]
       return id ? [{ id, key: 'level', value: level }, { id, key: 'status_ex', value: level > 0 }] : [];
     }
     case 'color':
-      return id ? [{ id, key: 'hue', value: cmd.hue, tolerance: 3 }, { id, key: 'sat', value: cmd.sat, tolerance: 3 }] : [];
+      return id ? [{ id, key: 'status_ex', value: true }, { id, key: 'hue', value: cmd.hue, tolerance: 3 }, { id, key: 'sat', value: cmd.sat, tolerance: 3 }] : [];
     case 'colorTemp':
-      return id ? [{ id, key: 'ctempk', value: cmd.kelvin, tolerance: 60 }] : [];
+      return id ? [{ id, key: 'status_ex', value: true }, { id, key: 'ctempk', value: cmd.kelvin, tolerance: 60 }] : [];
     case 'setpoint':
       return id ? [{ id, key: 'set_temperature', value: Math.round(2 * Math.min(30, Math.max(4.5, cmd.celsius))) / 2 }] : [];
     case 'thermoMode':

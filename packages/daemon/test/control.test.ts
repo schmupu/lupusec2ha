@@ -182,6 +182,18 @@ describe('CommandHandler', () => {
     expect(posts()[0].body).toContain('level=30');
   });
 
+  it('drops the extra "on" when a light is switched on together with a brightness', async () => {
+    const { handler, posts } = await setup();
+    await handler.handle('lupusec2ha/lupusec/ZS_d1/cmd/power', 'ON');
+    await handler.handle('lupusec2ha/lupusec/ZS_d1/cmd/brightness', '40');
+    await new Promise(r => setTimeout(r, 150));
+    expect(posts().map(r => r.path)).toEqual(['/action/deviceSwitchDimmerPost']);
+    // a plain "on" is still sent
+    await handler.handle('lupusec2ha/lupusec/ZS_d1/cmd/power', 'ON');
+    await new Promise(r => setTimeout(r, 150));
+    expect(posts().map(r => r.path)).toEqual(['/action/deviceSwitchDimmerPost', '/action/haExecutePost']);
+  });
+
   it('ignores controls that are not enabled', async () => {
     const { handler, posts } = await setup();
     await handler.handle('lupusec2ha/lupusec/NK_1ba3d1e4/cmd/lock', 'UNLOCK');

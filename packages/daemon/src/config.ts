@@ -63,7 +63,7 @@ export function loadConfig(env: Env = process.env): Config {
     instance: env.INSTANCE ?? y.instance ?? 'lupusec',
     exposeDiagnostics: bool(env.EXPOSE_DIAGNOSTICS ?? y.expose_diagnostics, true),
     controls: parseControls(env.CONTROLS ?? y.controls),
-    execDelayMs: Number(env.EXEC_DELAY_MS ?? y.exec_delay_ms ?? 500),
+    execDelayMs: Number(env.EXEC_DELAY_MS ?? y.exec_delay_ms ?? 300),
     nukiDoorLinks: parseLinks(env.NUKI_DOOR_LINKS) ?? y.nuki?.door_links ?? {},
     logLevel: env.LOG_LEVEL ?? y.log_level ?? 'info',
   };

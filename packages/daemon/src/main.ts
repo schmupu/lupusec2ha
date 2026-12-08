@@ -78,7 +78,11 @@ async function run(): Promise<void> {
     setTimeout(() => void poller.refresh(), 1000).unref();
     setTimeout(() => void poller.refresh(), 4000).unref();
   };
-  const handler = new CommandHandler(client, topics, () => latest, { controls, delayMs: cfg.execDelayMs, afterCommand, expectations });
+  // Show the expected state in Home Assistant right away instead of after the next poll.
+  const onAccepted = (): void => {
+    if (latest) publisher.handle(expectations.apply(latest)).catch(e => log.error('publish failed', e));
+  };
+  const handler = new CommandHandler(client, topics, () => latest, { controls, delayMs: cfg.execDelayMs, afterCommand, expectations, onAccepted });
 
   mq.on('connect', () => {
     log.info(`MQTT connected to ${cfg.mqtt.url}`);
