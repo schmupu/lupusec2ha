@@ -21,7 +21,7 @@ Lupusec alarm systems (XT1 Plus, XT2, XT2 Plus, XT3) for Home Assistant via MQTT
 | `MQTT_URL` (or `MQTT_HOST`, `MQTT_PORT`) | broker | `mqtt://localhost:1883` |
 | `MQTT_USERNAME`, `MQTT_PASSWORD` | broker login | |
 | `MQTT_BASE_TOPIC`, `MQTT_DISCOVERY_PREFIX` | topics | `lupusec2ha`, `homeassistant` |
-| `CONTROLS` | entity types that may send commands: `switch`, `light`, `cover`, `climate`, `lock`, `alarm`; empty = read only | `switch,light,cover,climate` |
+| `CONTROLS` | entity types that may send commands: `switch`, `light`, `cover`, `climate`, `lock`, `alarm`, `remote` (IR remote buttons); empty = read only | `switch,light,cover,climate,remote` |
 | `EXEC_DELAY_MS` | wait before sending brightness, colour and setpoint commands (merges quick changes) | `300` |
 | `NUKI_DOOR_LINKS` | optional link Nuki to door contact for the state "open", `NK:xxxx=RF:yyyy,...` | |
 | `INSTANCE`, `EXPOSE_DIAGNOSTICS`, `LOG_LEVEL` | misc | `lupusec`, `true`, `info` |

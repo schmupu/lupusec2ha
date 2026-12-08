@@ -6,7 +6,7 @@ Ein Gerät wird in HA über `<Bereich>-<Zone, 3 Stellen>-<Typ, 2 Stellen>` erkan
 
 ## Freigabe
 
-`CONTROLS` (kommagetrennt) legt fest, welche Entitätstypen Befehle senden dürfen. Standard `switch,light,cover,climate`. `lock` und `alarm` sind sicherheitsrelevant und nur auf ausdrückliche Einstellung aktiv. Leer = nur lesen. Nicht freigegebene Typen werden gar nicht erst in HA angelegt und Befehle darauf ignoriert.
+`CONTROLS` (kommagetrennt) legt fest, welche Entitätstypen Befehle senden dürfen. Standard `switch,light,cover,climate,remote`. `lock` und `alarm` sind sicherheitsrelevant und nur auf ausdrückliche Einstellung aktiv. Leer = nur lesen. Nicht freigegebene Typen werden gar nicht erst in HA angelegt und Befehle darauf ignoriert.
 
 ## Geräte und Befehle
 
@@ -17,6 +17,11 @@ Ein Gerät wird in HA über `<Bereich>-<Zone, 3 Stellen>-<Typ, 2 Stellen>` erkan
 | Heizkörperthermostat | `climate` | Solltemperatur (4,5–30 °C, 0,5er-Schritte), Modus off/heat/auto |
 | Nuki | `lock` + Button "Open door" | verriegeln, entriegeln, Tür öffnen |
 | Zentrale | `alarm_control_panel` je Bereich | Disarm, Away, Home, Night, Custom Bypass |
+| IR-Fernbedienung | je Appliance ein Gerät (`<ID>-a1` bis `-a5`), je Taste ein `button` (Freigabe `remote`) | Taste senden |
+
+## IR-Fernbedienung
+
+Die Fernbedienung hat bis zu 5 Appliances mit je 8 Tasten. Jede Appliance, die mindestens eine Taste mit Namen hat, wird ein eigenes HA-Gerät unterhalb der Fernbedienung (Seriennummer `<ID der Fernbedienung>-a<N>`). Die Tasten sind nicht fest einprogrammiert: Jede Taste mit einem Namen im Panel ist ein Button, Tasten ohne Namen oder mit `-` werden weggelassen. Vergibt man im Panel einen neuen Namen, entsteht beim nächsten Abruf ein neuer Button, ein geänderter Name benennt den Button um. Hat die Appliance keinen Namen, heißt sie `Appliance <N>`. Der Befehl ist `deviceDoUPICPost` mit der Tastennummer (Appliance N, Taste 1–8 = 16·N + Taste).
 
 Hue-Farbmodus: Die Zentrale meldet, ob zuletzt Farbe oder Farbtemperatur gesetzt wurde. Das wird an HA als `color_mode` weitergegeben.
 
@@ -46,4 +51,4 @@ Drei Gerätelisten lesen: ca. 210 ms. Ein Dimmer- oder Hue-Befehl: ca. 1,2 s, ei
 
 ## Teststatus
 
-Live bestätigt (XT2 Plus): Funksteckdose, LED Helligkeit/Farbe/Farbtemperatur, Thermostat Solltemperatur. Nuki: Befehle verriegeln und öffnen wurden gesendet, das Ergebnis am Schloss ist nicht von uns bestätigt. Rolladen: Befehle werden ohne Fehler gesendet, die Bewegung ist nicht bestätigt. Alarmpanel: nicht live getestet. Bekannt: Power Switch 1/2 und der ungekoppelte Smart Switch liefern keinen verlässlichen Zustand.
+Live bestätigt (XT2 Plus): Funksteckdose, LED Helligkeit/Farbe/Farbtemperatur, Thermostat Solltemperatur, Nuki-Schloss, Alarmpanel und IR-Tasten. Rolladen: Befehle werden ohne Fehler gesendet, die Bewegung ist nicht bestätigt (nicht testbar). Bekannt: Power Switch 1/2 und der ungekoppelte Smart Switch liefern keinen verlässlichen Zustand.
