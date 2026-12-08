@@ -1,0 +1,201 @@
+import { describe, expect, it } from 'vitest';
+import { LupusecClient, Poller, normalizeDevice, type Snapshot } from '@lupusec2ha/core';
+import { loadConfig } from '../src/config.js';
+import { buildDiscovery, buildState, configTopic, safeId, statusTopic, stateTopic } from '../src/discovery.js';
+import { specsFor, panelAsDevice, panelSpecs } from '../src/mapping.js';
+import { Publisher, type MqttLike } from '../src/publisher.js';
+import * as f from '../../core/test/fixtures.js';
+import { startFakePanel } from '../../core/test/fakepanel.js';
+import { normalizePanel } from '@lupusec2ha/core';
+
+const topics = { baseTopic: 'lupusec2ha', discoveryPrefix: 'homeassistant', instance: 'lupusec', version: '0.1.0' };
+
+class FakeMqtt implements MqttLike {
+  messages: { topic: string; payload: string; retain: boolean }[] = [];
+  publish(topic: string, payload: string, opts: { retain: boolean }) {
+    this.messages.push({ topic, payload, retain: opts.retain });
+  }
+  last(topic: string) {
+    return [...this.messages].reverse().find(m => m.topic === topic);
+  }
+  count(topic: string) {
+    return this.messages.filter(m => m.topic === topic).length;
+  }
+}
+
+const snapshot = (...rows: Record<string, unknown>[]): Snapshot => ({
+  panel: normalizePanel(f.panelCond),
+  devices: new Map(rows.map(r => normalizeDevice(r)!).map(d => [d.id, d])),
+  timestamp: 0,
+});
+
+describe('mapping', () => {
+  it('maps a door contact to an opening sensor plus diagnostics', () => {
+    const d = normalizeDevice(f.contactOpen)!;
+    const keys = specsFor(d, true).map(s => s.key);
+    expect(keys).toEqual(['contact', 'battery', 'tamper', 'connectivity', 'signal', 'condition']);
+    expect(buildState(d, specsFor(d, true))).toMatchObject({ contact: 'ON', battery: 'OFF', tamper: 'OFF', connectivity: 'ON', signal: 9 });
+  });
+
+  it('omits diagnostics when disabled', () => {
+    expect(specsFor(normalizeDevice(f.contactOpen)!, false).map(s => s.key)).toEqual(['contact']);
+  });
+
+  it('never exposes raw technical values', () => {
+    const d = normalizeDevice(f.contactOpen)!;
+    const names = specsFor(d, true).flatMap(s => [s.key, s.name.toLowerCase()]);
+    for (const raw of ['zone', 'area', 'type', 'logmsg', 'status']) expect(names).not.toContain(raw);
+  });
+
+  it('maps room sensor, thermostat, power meter and nuki', () => {
+    const state = (row: Record<string, unknown>) => {
+      const d = normalizeDevice(row)!;
+      return buildState(d, specsFor(d, false));
+    };
+    expect(state(f.roomSensor)).toMatchObject({ temperature: 20.52, humidity: 46, pressure: 1015.2, co2: 931 });
+    expect(state(f.thermostat)).toMatchObject({ temperature: 18.25, setpoint: 18, valve: 5 });
+    expect(state(f.powerMeter)).toMatchObject({ switch: 'ON', power: 12.5, energy: 3.25 });
+    expect(state(f.nukiUnlocked)).toEqual({ lock: 'unlocked' });
+  });
+
+  it('gives unknown types only diagnostics', () => {
+    const keys = specsFor(normalizeDevice(f.unknownType)!, true).map(s => s.key);
+    expect(keys).toEqual(['battery', 'connectivity', 'signal']);
+  });
+
+  it('maps the control panel', () => {
+    const p = panelAsDevice(normalizePanel(f.panelCond));
+    const state = buildState(p, panelSpecs(p, true));
+    expect(state).toMatchObject({ mode1: 'disarmed', mode2: 'home1', alarm1: 'OFF', alarm2: 'OFF', doors_open: 'OFF', battery: 'OFF', mains: 'OFF', gsm: 'OFF' });
+  });
+});
+
+describe('discovery', () => {
+  it('builds a device-based discovery message', () => {
+    const d = normalizeDevice(f.contactClosed)!;
+    const msg: any = buildDiscovery(topics, d, specsFor(d, true));
+    expect(configTopic(topics, d.id)).toBe('homeassistant/device/lupusec2ha_lupusec_RF_025b2510/config');
+    expect(msg.device).toMatchObject({ name: 'Haustür', model: 'Door/window contact', serial_number: 'RF:025b2510', via_device: 'lupusec2ha_lupusec_panel' });
+    expect(msg.origin.name).toBe('lupusec2ha');
+    expect(msg.state_topic).toBe('lupusec2ha/lupusec/RF_025b2510/state');
+    expect(msg.availability).toEqual([{ topic: 'lupusec2ha/lupusec/status' }]);
+    expect(msg.components.contact).toMatchObject({ platform: 'binary_sensor', device_class: 'opening', unique_id: 'lupusec2ha_lupusec_RF_025b2510_contact', value_template: '{{ value_json.contact }}' });
+    expect(msg.components.signal).toMatchObject({ entity_category: 'diagnostic', enabled_by_default: false });
+    expect(msg.components.battery.entity_category).toBe('diagnostic');
+  });
+
+  it('sanitises ids', () => {
+    expect(safeId('RF:025b2510')).toBe('RF_025b2510');
+  });
+});
+
+describe('Publisher', () => {
+  it('publishes discovery and state retained, then only changes', async () => {
+    const mq = new FakeMqtt();
+    const pub = new Publisher(mq, topics, true);
+    await pub.setOnline(true);
+    await pub.handle(snapshot(f.contactClosed));
+    const cfg = configTopic(topics, 'RF:025b2510');
+    const st = stateTopic(topics, 'RF:025b2510');
+    expect(mq.last(statusTopic(topics))!.payload).toBe('online');
+    expect(mq.last(cfg)!.retain).toBe(true);
+    expect(JSON.parse(mq.last(st)!.payload).contact).toBe('OFF');
+
+    await pub.handle(snapshot(f.contactClosed));
+    expect(mq.count(cfg)).toBe(1);
+    expect(mq.count(st)).toBe(1);
+
+    await pub.handle(snapshot(f.contactOpen));
+    expect(mq.count(cfg)).toBe(1);
+    expect(mq.count(st)).toBe(2);
+    expect(JSON.parse(mq.last(st)!.payload).contact).toBe('ON');
+  });
+
+  it('re-sends discovery when the component set changes', async () => {
+    const mq = new FakeMqtt();
+    const pub = new Publisher(mq, topics, true);
+    const { battery_ok, ...withoutBattery } = f.contactClosed;
+    await pub.handle(snapshot(withoutBattery));
+    await pub.handle(snapshot(f.contactClosed));
+    expect(mq.count(configTopic(topics, 'RF:025b2510'))).toBe(2);
+  });
+
+  it('removes a device after it was missing for several snapshots', async () => {
+    const mq = new FakeMqtt();
+    const pub = new Publisher(mq, topics, true);
+    await pub.handle(snapshot(f.contactClosed, f.roomSensor));
+    const cfg = configTopic(topics, 'ZS:0eed01');
+    for (let i = 0; i < 4; i++) await pub.handle(snapshot(f.contactClosed));
+    expect(mq.last(cfg)!.payload).not.toBe('');
+    await pub.handle(snapshot(f.contactClosed));
+    expect(mq.last(cfg)!.payload).toBe('');
+  });
+
+  it('tolerates a device flapping in and out', async () => {
+    const mq = new FakeMqtt();
+    const pub = new Publisher(mq, topics, true);
+    await pub.handle(snapshot(f.contactClosed, f.roomSensor));
+    await pub.handle(snapshot(f.contactClosed));
+    await pub.handle(snapshot(f.contactClosed, f.roomSensor));
+    for (let i = 0; i < 4; i++) await pub.handle(snapshot(f.contactClosed));
+    expect(mq.last(configTopic(topics, 'ZS:0eed01'))!.payload).not.toBe('');
+  });
+
+  it('republishes everything on request', async () => {
+    const mq = new FakeMqtt();
+    const pub = new Publisher(mq, topics, true);
+    await pub.setOnline(true);
+    await pub.handle(snapshot(f.contactClosed));
+    await pub.republishAll();
+    expect(mq.count(configTopic(topics, 'RF:025b2510'))).toBe(2);
+    expect(mq.count(statusTopic(topics))).toBe(2);
+  });
+
+  it('marks the bridge offline', async () => {
+    const mq = new FakeMqtt();
+    const pub = new Publisher(mq, topics, true);
+    await pub.setOnline(true);
+    await pub.setOnline(false);
+    expect(mq.last(statusTopic(topics))!.payload).toBe('offline');
+  });
+});
+
+describe('config', () => {
+  const base = { LUPUSEC_HOST: '192.168.1.5', LUPUSEC_PASSWORD: 'pw' };
+  it('reads environment variables and applies defaults', () => {
+    const c = loadConfig({ ...base, MQTT_HOST: 'broker', NUKI_DOOR_LINKS: 'NK:1=RF:2, NK:3=RF:4' });
+    expect(c.lupusec).toMatchObject({ host: '192.168.1.5', port: 80, https: false, username: 'admin', pollInterval: 2 });
+    expect(c.mqtt).toMatchObject({ url: 'mqtt://broker:1883', baseTopic: 'lupusec2ha', discoveryPrefix: 'homeassistant' });
+    expect(c.nukiDoorLinks).toEqual({ 'NK:1': 'RF:2', 'NK:3': 'RF:4' });
+    expect(c.exposeDiagnostics).toBe(true);
+  });
+  it('uses port 443 for https', () => {
+    expect(loadConfig({ ...base, LUPUSEC_HTTPS: 'true' }).lupusec.port).toBe(443);
+  });
+  it('reports missing required settings', () => {
+    expect(() => loadConfig({})).toThrow(/LUPUSEC_HOST[\s\S]*LUPUSEC_PASSWORD/);
+  });
+  it('rejects unsafe instance names', () => {
+    expect(() => loadConfig({ ...base, INSTANCE: 'a/b' })).toThrow(/instance/);
+  });
+});
+
+describe('end to end against a fake panel', () => {
+  it('publishes everything the panel reports', async () => {
+    const panel = await startFakePanel();
+    const client = new LupusecClient({ host: '127.0.0.1', port: panel.port, username: 'admin', password: 'x', timeoutMs: 2000 });
+    const mq = new FakeMqtt();
+    const pub = new Publisher(mq, topics, true);
+    const poller = new Poller(client, { fastMs: 50, nukiDoorLinks: { 'NK:1ba3d1e4': 'RF:025b2510' } });
+    const done = new Promise<void>(resolve => poller.once('snapshot', async s => { await pub.handle(s); resolve(); }));
+    poller.start();
+    await done;
+    poller.stop();
+    client.close();
+    await panel.close();
+    const configs = mq.messages.filter(m => m.topic.endsWith('/config')).map(m => m.topic);
+    expect(configs).toHaveLength(6); // panel + 5 devices
+    expect(JSON.parse(mq.last(stateTopic(topics, 'NK:1ba3d1e4'))!.payload)).toMatchObject({ lock: 'open' });
+    expect(JSON.parse(mq.last(stateTopic(topics, 'panel'))!.payload).mode2).toBe('home1');
+  });
+});
