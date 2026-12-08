@@ -83,7 +83,7 @@ async function run(): Promise<void> {
     void mq.subscribeAsync(`${cfg.mqtt.discoveryPrefix}/status`);
     if (controls.size) void mq.subscribeAsync(cmdSubscription(topics));
     // Retained discovery of an earlier run: lets the publisher clear entities that no longer exist.
-    void mq.subscribeAsync(`${configPrefix}+/config`);
+    mq.subscribeAsync(`${cfg.mqtt.discoveryPrefix}/device/+/config`).catch(e => log.warn('Could not read retained discovery', (e as Error).message));
     void publisher.republishAll().catch(e => log.error('republish failed', e));
   });
   mq.on('error', e => log.error('MQTT error', e.message));
