@@ -1,4 +1,4 @@
-# lupusec2ha – Architektur (Entwurf v0.1, 2026-12-08)
+# lupusec2ha – Architektur (Stand v0.4.0, 2026-12-08)
 
 Ziel: Lupusec-Alarmanlagen (XT1 Plus, XT2, XT2 Plus, XT3) in Home Assistant bringen – mit mehr Geräten und Funktionen als die HA-Core-Integration (`lupupy`: Alarmpanel, Binary-Sensoren Tür/Fenster/Wasser/Rauch, Schalter).
 Basis ist der Code des ioBroker-Adapters `iobroker.lupusec` v2.0.8 (gleicher Autor, MIT).
@@ -8,7 +8,7 @@ Basis ist der Code des ioBroker-Adapters `iobroker.lupusec` v2.0.8 (gleicher Aut
 | Thema | Entscheidung |
 |---|---|
 | Architektur | TypeScript-Daemon + MQTT Discovery (Variante A), zusätzlich dünne HA-Add-on-Hülle (Variante B) aus demselben Code und Image |
-| Repo | Gitea `docker/lupusec2ha`; später Push-Mirror nach GitHub für die Community |
+| Repo | Gitea `docker/lupusec2ha`; Push-Spiegel nach GitHub `schmupu/lupusec2ha` für die Community |
 | Webcams | gestrichen (kein Stream-Transport über MQTT; Kameras direkt in HA einbinden) |
 | SMS über die Zentrale | gestrichen |
 | `apple_home_a1/a2` (yahka) | gestrichen (HA hat eine eigene HomeKit-Bridge) |
@@ -23,7 +23,7 @@ lupusec2ha/
   packages/core/     Lupusec-Client, Parser ({WEB_MSG_...}), Gerätemodell, Polling, Befehle
   packages/daemon/   MQTT-Anbindung: Discovery, State-Publishing, Command-Handling, Config
   docker/            Dockerfile, docker-compose.yml
-  addon/             HA-Add-on-Hülle (config.yaml/Schema, run-Skript) – gleiches Image
+  addon/             HA-Add-on-Hülle (config.yaml mit Schema, DOCS.md, Übersetzungen; Einstieg `addon.js` im Daemon) – gleiches Image
   docs/              Architektur, Mapping-Tabelle, Testbericht-Vorlage
 ```
 
@@ -110,11 +110,11 @@ Umsetzung:
 
 ## 7. MQTT-Schema
 
-- Discovery: gerätebasiert (`homeassistant/device/lupusec_<instanz>_<geräte-id>/config`, ein Gerät mit mehreren Komponenten).
-- Zustände: `lupusec2ha/<instanz>/<geräte-id>/<datenpunkt>` (retained).
-- Befehle: `lupusec2ha/<instanz>/<geräte-id>/<datenpunkt>/set`.
+- Discovery: gerätebasiert (`homeassistant/device/lupusec2ha_<instanz>_<sichere-id>/config`, ein Gerät mit mehreren Komponenten).
+- Zustände: `lupusec2ha/<instanz>/<sichere-id>/state` (ein JSON mit allen Werten des Geräts, retained).
+- Befehle: `lupusec2ha/<instanz>/<sichere-id>/cmd/<name>` (z. B. `power`, `lock`, `arm1`, `ir`; retained Befehle werden ignoriert).
 - Bridge-Status: `lupusec2ha/<instanz>/status` (`online`/`offline`, Last Will).
-- `unique_id` je Entität aus Zentrale-Instanz + Geräte-ID + Datenpunkt; Geräte-ID wie von der Zentrale geliefert (z. B. `RF:025b2510`).
+- `unique_id` je Entität aus Zentrale-Instanz + Geräte-ID + Datenpunkt; Geräte-ID stabil als `<Bereich>-<Zone, 3 Stellen>-<Typ, 2 Stellen>` (z. B. `1-046-74`); sie ist in HA die Seriennummer, die Panel-ID der Zentrale steht als Hardware-Version und wird für Befehle verwendet. `<sichere-id>` ersetzt Sonderzeichen durch `_`. IR-Geräte: `<ID der Fernbedienung>-a<N>`.
 - Re-Publish der Discovery bei `homeassistant/status` = `online`.
 
 ## 7a. Entitäts-Policy und Kapselung für HA
@@ -169,12 +169,10 @@ Laufzeit-Einstellungen (später) als Konfigurations-Entitäten in HA: Poll-Inter
 
 1. **M1 – Lesen (fertig):** Client, Parser, Polling, Discovery für alle Sensor- und Zentrale-Entitäten.
 2. **M2 – Schreiben (fertig):** Alarmpanel, Schalter, Dimmer, Hue, Rollladen, Thermostat, Nuki und IR-Tasten. Live bestätigt bis auf den Rollladen (Bewegung nicht prüfbar). Zusätzlich: Erwartungswerte gegen Flackern, stabile Geräte-IDs (`<Bereich>-<Zone, 3 Stellen>-<Typ, 2 Stellen>`, zum Beispiel `1-046-74`; die Panel-ID steht als Hardware-Version), Aufräumen alter Discovery-Meldungen.
-3. **M3 – Verpackung (Dateien fertig):** Docker-Image und Compose laufen produktiv. Add-on-Hülle (`addon/lupusec2ha`) und Image-Workflow liegen im Repository, das Add-on ist in HAOS noch nicht installiert worden.
-4. **M4 – Community (offen):** GitHub-Mirror (Platzhalter `OWNER` in `repository.yaml` und `config.yaml` ersetzen), Issues für Testberichte je Gerätetyp.
+3. **M3 – Verpackung (Dateien fertig):** Docker-Image und Compose laufen produktiv. Add-on-Hülle (`addon/lupusec2ha`) und Image-Workflow liegen im Repository, das Add-on läuft in HAOS (live bestätigt).
+4. **M4 – Community (fertig):** Push-Spiegel von Gitea nach `github.com/schmupu/lupusec2ha`, Add-on-Image über GitHub Actions (`ghcr.io/schmupu/lupusec2ha-addon`), CI, Issue-Vorlagen für Testberichte je Gerätetyp, MIT-Lizenz.
 
 ## 11. Offene Punkte
 
 - Modus-Zuordnung Home1–3 → HA-Zustände am Gerät prüfen (Scharf/Unscharf ist bestätigt).
 - Rollladen: Das Panel meldet keine Position, daher nur Auf/Ab/Stop mit angenommenem Zustand.
-- SIA als zusätzlicher Event-Kanal gegen die Polling-Latenz prüfen.
-- Ob die Lupus-Kameras RTSP/ONVIF anbieten (für direkte HA-Einbindung).

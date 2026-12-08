@@ -2,12 +2,31 @@
 
 Lupusec alarm systems (XT1 Plus, XT2, XT2 Plus, XT3) for Home Assistant via MQTT Discovery.
 
-**Status:** M2 (read and control). All device types of the ioBroker.lupusec adapter are read and published; switches, lights (dimmer and Hue), shutters, thermostats, the Nuki lock and the alarm panel can be controlled. Control is opt-in per entity type, see `CONTROLS`. Scope, device mapping and MQTT schema: [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md), control details: [docs/STEUERUNG.md](docs/STEUERUNG.md) (both German).
+**Status:** 0.4.0 (read and control, runs as a Home Assistant add-on or in Docker). All device types of the ioBroker.lupusec adapter are read and published; switches, lights (dimmer and Hue), shutters, thermostats, the Nuki lock, the alarm panel and the IR remote can be controlled. Control is opt-in per entity type, see `CONTROLS`. Scope, device mapping and MQTT schema: [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md), control details: [docs/STEUERUNG.md](docs/STEUERUNG.md) (both German).
+
+## Installation
+
+### Home Assistant add-on
+
+1. Install and start the **Mosquitto broker** add-on and the MQTT integration.
+2. In Home Assistant open *Settings → Add-ons → Add-on Store → ⋮ → Repositories* and add `https://github.com/schmupu/lupusec2ha`.
+3. Install **Lupusec to Home Assistant** and fill in the address (the IP address, not a name behind a reverse proxy), user and password of the panel. Under *Controllable entities* enable what may send commands (`lock`, `alarm` and `remote` are opt-in). Leave the MQTT fields empty when you use the Mosquitto add-on.
+4. Start the add-on. The devices appear under *Settings → Devices & services → MQTT*.
+
+The panel accepts only one web session at a time: stop the ioBroker adapter, lupusec2mqtt and the Lupus app's web view first.
+
+### Docker
+
+Use `docker-compose.yml` and `.env.example` as a starting point, and see the table below for all variables.
+
+## Help us test
+
+All device types of the ioBroker adapter are supported, but only part of them could be checked on the author's XT2 Plus (the *Test* column in [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md), section 5). If you own other devices or another panel model, please open an issue with the **Device test report** template and tell us what works, what works partly and what does not. The raw data of your panel helps a lot, see below.
 
 ## Design
 
 - TypeScript daemon (`packages/daemon`) on a shared core (`packages/core`) derived from [ioBroker.lupusec](https://github.com/schmupu/ioBroker.lupusec).
-- Runs as a Docker container, or later as a Home Assistant add-on built from the same image.
+- Runs as a Home Assistant add-on or as a Docker container, both built from the same image.
 - Entities are created through MQTT device-based discovery, one HA device per Lupusec device. Technical values (type, zone, area, raw status) are not exposed.
 - Not supported: webcams, SMS.
 
