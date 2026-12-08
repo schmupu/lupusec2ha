@@ -7,13 +7,15 @@ export interface FakePanel {
   requests: { method: string; path: string; token?: string; auth?: string; body: string }[];
   maxConcurrent: number;
   failing: boolean;
+  /** Number of Nuki commands that are answered with result 0 before one succeeds. */
+  nukiFailures: number;
   close(): Promise<void>;
 }
 
 /** Tiny stand-in for the Lupusec web interface. */
 export async function startFakePanel(): Promise<FakePanel> {
   let active = 0;
-  const state: FakePanel = { port: 0, requests: [], maxConcurrent: 0, failing: false, close: async () => {} };
+  const state: FakePanel = { port: 0, requests: [], maxConcurrent: 0, failing: false, nukiFailures: 0, close: async () => {} };
   const server = http.createServer((req, res) => {
     active++;
     state.maxConcurrent = Math.max(state.maxConcurrent, active);
@@ -36,6 +38,11 @@ export async function startFakePanel(): Promise<FakePanel> {
           case '/action/deviceListPSSGet': return json({ pssrows: [{ id: f.powerMeter.id, type: 48, name: f.powerMeter.name, status: f.powerMeter.status, level: -1 }] });
           case '/action/deviceListUPICGet': return json({ upicrows: [] });
           case '/action/deviceEditGet': return json({ forms: { ssform: { id: new URLSearchParams(body).get('id'), bypass: 1 } } });
+          case '/action/nukiCmd': return json({ result: state.nukiFailures-- > 0 ? 0 : 1 });
+          case '/action/haExecutePost':
+          case '/action/deviceSwitchDimmerPost':
+          case '/action/deviceEditThermoPost':
+          case '/action/panelCondPost': return json({ result: 1 });
           default: res.statusCode = 404; return res.end('not found');
         }
       }, 5);

@@ -84,7 +84,7 @@ describe('discovery', () => {
     expect(configTopic(topics, d.id)).toBe('homeassistant/device/lupusec2ha_lupusec_RF_025b2510/config');
     expect(msg.device).toMatchObject({ name: 'Haustür', model: 'Door/window contact', serial_number: 'RF:025b2510', via_device: 'lupusec2ha_lupusec_panel' });
     expect(msg.origin.name).toBe('lupusec2ha');
-    expect(msg.state_topic).toBe('lupusec2ha/lupusec/RF_025b2510/state');
+    expect(msg.components.contact.state_topic).toBe('lupusec2ha/lupusec/RF_025b2510/state');
     expect(msg.availability).toEqual([{ topic: 'lupusec2ha/lupusec/status' }]);
     expect(msg.components.contact).toMatchObject({ platform: 'binary_sensor', device_class: 'opening', unique_id: 'lupusec2ha_lupusec_RF_025b2510_contact', value_template: '{{ value_json.contact }}' });
     expect(msg.components.signal).toMatchObject({ entity_category: 'diagnostic', enabled_by_default: false });
