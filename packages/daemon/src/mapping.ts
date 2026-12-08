@@ -36,6 +36,8 @@ const alarm = (name: string, deviceClass: string): EntitySpec[] => [
   { key: 'alarm', component: 'binary_sensor', name, deviceClass, value: val('alarm_status_ex') },
 ];
 
+const MODE_NAMES = ['manual', 'auto', 'off'];
+
 const temperature = (key = 'temperature', name = 'Temperature', source = 'actual_temperature'): EntitySpec => ({
   key, component: 'sensor', name, deviceClass: 'temperature', unit: '°C', stateClass: 'measurement', value: val(source),
 });
@@ -43,7 +45,10 @@ const temperature = (key = 'temperature', name = 'Temperature', source = 'actual
 const NUKI_STATES: Record<number, string> = { 0: 'open', 1: 'locked', 3: 'unlocked' };
 
 const FAMILY: Record<string, EntitySpec[]> = {
-  type_contact: [{ key: 'contact', component: 'binary_sensor', name: 'Contact', deviceClass: 'opening', value: val('status_ex') }],
+  type_contact: [
+    { key: 'contact', component: 'binary_sensor', name: 'Contact', deviceClass: 'opening', value: val('status_ex') },
+    { key: 'alarm', component: 'binary_sensor', name: 'Alarm', deviceClass: 'safety', enabledByDefault: false, value: val('alarm_status_ex') },
+  ],
   type_sensor_water: alarm('Water', 'moisture'),
   type_motion: alarm('Motion', 'motion'),
   type_sensor_fire: alarm('Smoke', 'smoke'),
@@ -52,6 +57,10 @@ const FAMILY: Record<string, EntitySpec[]> = {
   type_sensor_glas: alarm('Glass break', 'vibration'),
   type_shock_sensor: alarm('Shock', 'vibration'),
   type_panic_button: alarm('Panic', 'safety'),
+  type_siren: alarm('Alarm', 'safety'),
+  type_statusanzeige: alarm('Alarm', 'safety'),
+  type_repeater: alarm('Alarm', 'safety'),
+  type_smart_switch: alarm('Alarm', 'safety'),
   type_raumsensor54: [
     temperature(),
     { key: 'humidity', component: 'sensor', name: 'Humidity', deviceClass: 'humidity', unit: '%', stateClass: 'measurement', value: val('actual_humidity') },
@@ -93,6 +102,10 @@ const FAMILY: Record<string, EntitySpec[]> = {
     temperature(),
     { key: 'setpoint', component: 'sensor', name: 'Target temperature', deviceClass: 'temperature', unit: '°C', stateClass: 'measurement', value: val('set_temperature') },
     { key: 'valve', component: 'sensor', name: 'Valve position', unit: '%', icon: 'mdi:valve', stateClass: 'measurement', value: val('valve') },
+    {
+      key: 'mode', component: 'sensor', name: 'Mode', deviceClass: 'enum', icon: 'mdi:thermostat', options: MODE_NAMES,
+      value: d => (d.values.off === true ? 'off' : typeof d.values.mode === 'number' ? MODE_NAMES[d.values.mode] : undefined),
+    },
   ],
   type_nuki: [
     {

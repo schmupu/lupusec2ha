@@ -33,7 +33,7 @@ export async function startFakePanel(): Promise<FakePanel> {
           case '/action/tokenGet': return json({ result: 1, message: 'TOKEN123' });
           case '/action/panelCondGet': return json(f.panelCond);
           case '/action/deviceListGet': return json({ senrows: [f.contactOpen, f.roomSensor, f.nukiUnlocked, f.unknownType] });
-          case '/action/deviceListPSSGet': return json({ pssrows: [f.powerMeter] });
+          case '/action/deviceListPSSGet': return json({ pssrows: [{ id: f.powerMeter.id, type: 48, name: f.powerMeter.name, status: f.powerMeter.status, level: -1 }] });
           case '/action/deviceListUPICGet': return json({ upicrows: [] });
           case '/action/deviceEditGet': return json({ forms: { ssform: { id: new URLSearchParams(body).get('id'), bypass: 1 } } });
           default: res.statusCode = 404; return res.end('not found');

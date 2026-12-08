@@ -78,6 +78,22 @@ describe('normalizeDevice', () => {
   });
 });
 
+describe('real panel shapes (from a dump)', () => {
+  it('reads the switch state from the PSS token, not from status_ex', () => {
+    const d = normalizeDevice({ ...f.powerMeter, status_ex: '0', status: '{WEB_MSG_PSS_ON} {WEB_MSG_PSM_POWER} 5.0 {WEB_MSG_POWER_METER_ENERGY} 1.5' })!;
+    expect(d.values.status_ex).toBe(true);
+    expect(normalizeDevice({ ...f.powerMeter, status: '{WEB_MSG_PSS_OFF} {WEB_MSG_PSM_POWER} 0.0' })!.values.status_ex).toBe(false);
+  });
+  it('treats level -1 as unknown and falls back to the dimmer status text', () => {
+    const shutter = normalizeDevice({ id: 'ZS:1', type: 76, name: 'R', level: -1, status: '' })!;
+    expect('level' in shutter.values).toBe(false);
+    const dimmer = normalizeDevice({ id: 'ZS:2', type: 66, name: 'D', level: -1, status: '' })!;
+    expect('level' in dimmer.values).toBe(false);
+    const fromText = normalizeDevice({ id: 'ZS:3', type: 66, name: 'D', status: '{WEB_MSG_DIMMER_OFF} 97' })!;
+    expect(fromText.values.level).toBe(97);
+  });
+});
+
 describe('nuki door link', () => {
   const make = (doorOpen: boolean, nuki = 3) =>
     new Map([

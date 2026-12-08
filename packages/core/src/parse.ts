@@ -54,15 +54,19 @@ export function normalizeDevice(raw: RawRow): Device | undefined {
     case 'type_switch':
     case 'type_pswitch':
     case 'type_switch_power':
-    case 'type_electric_meter':
+    case 'type_electric_meter': {
+      // Real panels report the switch state only as token in the status text: {WEB_MSG_PSS_ON} / {WEB_MSG_PSS_OFF}.
+      const sw = /\{WEB_MSG_PSS_(ON|OFF)\}/.exec(status ?? '');
+      if (sw) v.status_ex = sw[1] === 'ON';
       v.power = msgNumber(status, 'PSM_POWER');
       v.powertotal = msgNumber(status, 'POWER_METER_ENERGY');
       break;
+    }
     case 'type_dimmer':
     case 'type_hue': {
       const m = /\{WEB_MSG_DIMMER_(ON|OFF)\}/.exec(status ?? '');
       if (m) v.status_ex = m[1] === 'ON';
-      const level = toNumber(raw.level);
+      const level = dimLevel(raw.level, status);
       if (level !== undefined) v.level = level;
       const hue = toNumber(raw.hue);
       if (hue !== undefined) v.hue = hueToDegree(hue);
@@ -76,8 +80,9 @@ export function normalizeDevice(raw: RawRow): Device | undefined {
       break;
     }
     case 'type_shutter': {
+      // -1 means "unknown" (also reported for devices that are not paired).
       const level = toNumber(raw.level);
-      if (level !== undefined) v.level = level;
+      if (level !== undefined && level >= 0) v.level = level;
       break;
     }
     case 'type_thermostat': {
@@ -116,6 +121,14 @@ export function normalizeDevice(raw: RawRow): Device | undefined {
     zone: toNumber(raw.zone ?? raw.szone),
     values: v,
   };
+}
+
+/** Brightness in percent. -1 means unknown; the status text ("{WEB_MSG_DIMMER_ON} 80") is the fallback. */
+function dimLevel(raw: unknown, status: string | undefined): number | undefined {
+  const level = toNumber(raw);
+  if (level !== undefined && level >= 0) return level;
+  const m = /\{WEB_MSG_DIMMER_(?:ON|OFF)\}\s*(\d+)/.exec(status ?? '');
+  return m ? Number(m[1]) : undefined;
 }
 
 function parseRssi(value: unknown): number | undefined {

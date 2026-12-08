@@ -80,7 +80,8 @@ export class Poller extends EventEmitter<PollerEvents> {
       this.rows.clear();
       for (const row of deviceRows) {
         const id = String(row.id ?? row.sid ?? '');
-        if (id) this.rows.set(id, row);
+        // The same device can appear in several lists (e.g. sensor list and power switch list): merge them.
+        if (id) this.rows.set(id, { ...this.rows.get(id), ...row });
       }
       this.failures = 0;
       this.setOnline(true);

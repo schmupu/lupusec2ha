@@ -33,12 +33,12 @@ describe('mapping', () => {
   it('maps a door contact to an opening sensor plus diagnostics', () => {
     const d = normalizeDevice(f.contactOpen)!;
     const keys = specsFor(d, true).map(s => s.key);
-    expect(keys).toEqual(['contact', 'battery', 'tamper', 'connectivity', 'signal', 'condition']);
+    expect(keys).toEqual(['contact', 'alarm', 'battery', 'tamper', 'connectivity', 'signal', 'condition']);
     expect(buildState(d, specsFor(d, true))).toMatchObject({ contact: 'ON', battery: 'OFF', tamper: 'OFF', connectivity: 'ON', signal: 9 });
   });
 
   it('omits diagnostics when disabled', () => {
-    expect(specsFor(normalizeDevice(f.contactOpen)!, false).map(s => s.key)).toEqual(['contact']);
+    expect(specsFor(normalizeDevice(f.contactOpen)!, false).map(s => s.key)).toEqual(['contact', 'alarm']);
   });
 
   it('never exposes raw technical values', () => {
@@ -56,6 +56,13 @@ describe('mapping', () => {
     expect(state(f.thermostat)).toMatchObject({ temperature: 18.25, setpoint: 18, valve: 5 });
     expect(state(f.powerMeter)).toMatchObject({ switch: 'ON', power: 12.5, energy: 3.25 });
     expect(state(f.nukiUnlocked)).toEqual({ lock: 'unlocked' });
+  });
+
+  it('maps sirens and smart switches to an alarm flag and the thermostat mode', () => {
+    const siren = normalizeDevice({ sid: 'ZS:63', type: 23, name: 'Sirene', alarm_status: '', battery_ok: 1, rssi: '{WEB_MSG_STRONG} 9' })!;
+    expect(buildState(siren, specsFor(siren, false))).toEqual({ alarm: 'OFF' });
+    const thermo = normalizeDevice(f.thermostat)!;
+    expect(buildState(thermo, specsFor(thermo, false)).mode).toBe('manual');
   });
 
   it('gives unknown types only diagnostics', () => {
