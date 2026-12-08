@@ -1,7 +1,7 @@
 import type { Snapshot } from '@lupusec2ha/core';
 import { buildDiscovery, buildState, configTopic, statusTopic, stateTopic, type TopicConfig } from './discovery.js';
 import { log } from './log.js';
-import { PANEL_ID, panelAsDevice, panelSpecs, specsFor } from './mapping.js';
+import { PANEL_ID, panelAsDevice, panelSpecs, specsFor, type Control } from './mapping.js';
 
 /** The small part of an MQTT client the publisher needs (eases testing). */
 export interface MqttLike {
@@ -23,6 +23,7 @@ export class Publisher {
     private readonly mqtt: MqttLike,
     private readonly topics: TopicConfig,
     private readonly exposeDiagnostics: boolean,
+    private readonly controls: ReadonlySet<Control> = new Set(),
   ) {}
 
   /** Publish bridge availability. */
@@ -43,11 +44,11 @@ export class Publisher {
     const seen = new Set<string>();
 
     const panel = panelAsDevice(snapshot.panel);
-    await this.publishDevice(panel, panelSpecs(panel, this.exposeDiagnostics));
+    await this.publishDevice(panel, panelSpecs(panel, this.exposeDiagnostics, this.controls));
     seen.add(PANEL_ID);
 
     for (const device of snapshot.devices.values()) {
-      const specs = specsFor(device, this.exposeDiagnostics);
+      const specs = specsFor(device, this.exposeDiagnostics, this.controls);
       if (specs.length === 0) {
         log.debug(`No entities for ${device.id} (${device.typeName}, family ${device.family})`);
         continue;

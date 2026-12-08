@@ -1,5 +1,6 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { parse as parseYaml } from 'yaml';
+import { ALL_CONTROLS, DEFAULT_CONTROLS, type Control } from './mapping.js';
 
 export interface Config {
   lupusec: {
@@ -20,6 +21,10 @@ export interface Config {
   };
   instance: string;
   exposeDiagnostics: boolean;
+  /** Entity types that may send commands. Security relevant ones (lock, alarm) are opt-in. */
+  controls: Control[];
+  /** Debounce time for sliders (brightness, colour, setpoint) in ms. */
+  execDelayMs: number;
   /** Nuki device id -> door contact device id. */
   nukiDoorLinks: Record<string, string>;
   logLevel: string;
@@ -57,11 +62,22 @@ export function loadConfig(env: Env = process.env): Config {
     },
     instance: env.INSTANCE ?? y.instance ?? 'lupusec',
     exposeDiagnostics: bool(env.EXPOSE_DIAGNOSTICS ?? y.expose_diagnostics, true),
+    controls: parseControls(env.CONTROLS ?? y.controls),
+    execDelayMs: Number(env.EXEC_DELAY_MS ?? y.exec_delay_ms ?? 500),
     nukiDoorLinks: parseLinks(env.NUKI_DOOR_LINKS) ?? y.nuki?.door_links ?? {},
     logLevel: env.LOG_LEVEL ?? y.log_level ?? 'info',
   };
   validate(config);
   return config;
+}
+
+/** `switch,light,cover,climate,lock,alarm`, a YAML list, or empty for read-only. */
+function parseControls(value: unknown): Control[] {
+  if (value === undefined || value === null) return [...DEFAULT_CONTROLS];
+  const list = (Array.isArray(value) ? value : String(value).split(',')).map(s => String(s).trim().toLowerCase()).filter(Boolean);
+  const unknown = list.filter(s => !(ALL_CONTROLS as string[]).includes(s));
+  if (unknown.length) throw new Error(`Invalid configuration:\n - unknown control(s): ${unknown.join(', ')} (valid: ${ALL_CONTROLS.join(', ')})`);
+  return list as Control[];
 }
 
 function bool(value: unknown, fallback: boolean): boolean {

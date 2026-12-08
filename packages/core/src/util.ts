@@ -44,3 +44,14 @@ export function ctempToKelvin(v: number): number {
   const b = 6500 - m * 169;
   return Math.floor(m * v + b);
 }
+
+/** 0..360 degrees to Lupusec 0..254. */
+export const degreeToHue = (v: number): number => Math.floor((254 * v) / 360);
+/** 0..100 percent to Lupusec 0..254. */
+export const percentToSat = (v: number): number => Math.floor((254 * v) / 100);
+/** Kelvin (2200..6500) to the Lupusec colour temperature value (169..500, as in iobroker.lupusec). */
+export function kelvinToCtemp(k: number): number {
+  const m = (500 - 169) / (2200 - 6500);
+  const b = 500 - m * 2200;
+  return Math.min(500, Math.max(169, Math.floor(m * k + b)));
+}

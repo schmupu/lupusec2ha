@@ -1,7 +1,8 @@
-import { LupusecClient, Poller } from '@lupusec2ha/core';
+import { LupusecClient, Poller, type Snapshot } from '@lupusec2ha/core';
 import mqtt from 'mqtt';
 import { loadConfig } from './config.js';
-import { statusTopic, type TopicConfig } from './discovery.js';
+import { CommandHandler } from './commands.js';
+import { cmdSubscription, statusTopic, type TopicConfig } from './discovery.js';
 import { log, setLogLevel } from './log.js';
 import { Publisher } from './publisher.js';
 
@@ -50,6 +51,9 @@ async function run(): Promise<void> {
   const client = new LupusecClient({ ...cfg.lupusec });
   const poller = new Poller(client, { fastMs: cfg.lupusec.pollInterval * 1000, nukiDoorLinks: cfg.nukiDoorLinks });
 
+  const controls = new Set(cfg.controls);
+  log.info(`Controls enabled: ${cfg.controls.join(', ') || 'none (read-only)'}`);
+
   const mq = mqtt.connect(cfg.mqtt.url, {
     username: cfg.mqtt.username,
     password: cfg.mqtt.password,
@@ -63,15 +67,30 @@ async function run(): Promise<void> {
     },
     topics,
     cfg.exposeDiagnostics,
+    controls,
   );
+  let latest: Snapshot | undefined;
+  const afterCommand = (): void => {
+    // The panel needs a moment to apply a command, so read back twice.
+    setTimeout(() => void poller.refresh(), 1000).unref();
+    setTimeout(() => void poller.refresh(), 4000).unref();
+  };
+  const handler = new CommandHandler(client, topics, () => latest, { controls, delayMs: cfg.execDelayMs, afterCommand });
 
   mq.on('connect', () => {
     log.info(`MQTT connected to ${cfg.mqtt.url}`);
     void mq.subscribeAsync(`${cfg.mqtt.discoveryPrefix}/status`);
+    if (controls.size) void mq.subscribeAsync(cmdSubscription(topics));
     void publisher.republishAll().catch(e => log.error('republish failed', e));
   });
   mq.on('error', e => log.error('MQTT error', e.message));
-  mq.on('message', (topic, payload) => {
+  mq.on('message', (topic, payload, packet) => {
+    // Retained commands are stale (e.g. from before a restart) and must never be executed.
+    if (packet.retain) return;
+    if (topic.startsWith(`${cfg.mqtt.baseTopic}/${cfg.instance}/`)) {
+      void handler.handle(topic, payload.toString());
+      return;
+    }
     if (topic === `${cfg.mqtt.discoveryPrefix}/status` && payload.toString() === 'online') {
       log.info('Home Assistant is online, publishing discovery again');
       void publisher.republishAll().catch(e => log.error('republish failed', e));
@@ -81,6 +100,7 @@ async function run(): Promise<void> {
   let errorLogged = 0;
   poller.on('snapshot', s => {
     errorLogged = 0;
+    latest = s;
     publisher.handle(s).catch(e => log.error('publish failed', e));
   });
   poller.on('online', online => {
@@ -97,6 +117,7 @@ async function run(): Promise<void> {
   const shutdown = async (): Promise<void> => {
     log.info('Shutting down');
     poller.stop();
+    handler.stop();
     // Never hang on shutdown, e.g. when the broker is unreachable.
     const force = setTimeout(() => process.exit(0), 3000);
     force.unref();

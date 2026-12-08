@@ -18,18 +18,36 @@ export const statusTopic = (c: TopicConfig): string => `${c.baseTopic}/${c.insta
 export const stateTopic = (c: TopicConfig, deviceId: string): string => `${c.baseTopic}/${c.instance}/${safeId(deviceId)}/state`;
 export const configTopic = (c: TopicConfig, deviceId: string): string => `${c.discoveryPrefix}/device/${nodeId(c, deviceId)}/config`;
 
+export const cmdTopic = (c: TopicConfig, deviceId: string, name: string): string => `${c.baseTopic}/${c.instance}/${safeId(deviceId)}/cmd/${name}`;
+export const cmdSubscription = (c: TopicConfig): string => `${c.baseTopic}/${c.instance}/+/cmd/+`;
+
+/** `lupusec2ha/<instance>/<safeId>/cmd/<name>` -> { safeId, name } */
+export function parseCmdTopic(c: TopicConfig, topic: string): { safeId: string; name: string } | undefined {
+  const prefix = `${c.baseTopic}/${c.instance}/`;
+  if (!topic.startsWith(prefix)) return undefined;
+  const parts = topic.slice(prefix.length).split('/');
+  return parts.length === 3 && parts[1] === 'cmd' ? { safeId: parts[0], name: parts[2] } : undefined;
+}
+
+/** Components whose current state is read with `value_template` (light uses `state_value_template`). */
+const TEMPLATED = new Set(['binary_sensor', 'sensor', 'switch', 'lock', 'alarm_control_panel']);
+
 /** Device-based discovery payload (one message per device, several components). */
 export function buildDiscovery(c: TopicConfig, device: Device, specs: EntitySpec[]): Record<string, unknown> {
   const node = nodeId(c, device.id);
   const isPanel = device.id === PANEL_ID;
   const components: Record<string, unknown> = {};
   for (const s of specs) {
+    const state = stateTopic(c, device.id);
     const comp: Record<string, unknown> = {
       platform: s.component,
-      name: s.name,
+      name: s.name === '' ? null : s.name,
       unique_id: `${node}_${s.key}`,
-      value_template: `{{ value_json.${s.key} }}`,
     };
+    // The state topic is set per component (not shared) because covers have no state topic.
+    if (s.component !== 'cover') comp.state_topic = state;
+    if (TEMPLATED.has(s.component)) comp.value_template = `{{ value_json.${s.key} }}`;
+    if (s.component === 'light') comp.state_value_template = `{{ value_json.${s.key} }}`;
     if (s.deviceClass) comp.device_class = s.deviceClass;
     if (s.unit) comp.unit_of_measurement = s.unit;
     if (s.stateClass) comp.state_class = s.stateClass;
@@ -37,6 +55,13 @@ export function buildDiscovery(c: TopicConfig, device: Device, specs: EntitySpec
     if (s.category) comp.entity_category = s.category;
     if (s.enabledByDefault === false) comp.enabled_by_default = false;
     if (s.options) comp.options = s.options;
+    if (s.discovery) {
+      const extra = s.discovery({ cmd: n => cmdTopic(c, device.id, n), state });
+      for (const [k, v] of Object.entries(extra)) {
+        if (v === undefined) delete comp[k];
+        else comp[k] = v;
+      }
+    }
     components[s.key] = comp;
   }
   const dev: Record<string, unknown> = {
@@ -52,7 +77,6 @@ export function buildDiscovery(c: TopicConfig, device: Device, specs: EntitySpec
   return {
     device: dev,
     origin: { name: 'lupusec2ha', sw_version: c.version, support_url: 'https://github.com/schmupu/lupusec2ha' },
-    state_topic: stateTopic(c, device.id),
     availability: [{ topic: statusTopic(c) }],
     availability_mode: 'all',
     components,
@@ -66,6 +90,10 @@ export function buildState(device: Device, specs: EntitySpec[]): Record<string, 
     const v = s.value(device);
     if (v === undefined) continue;
     out[s.key] = typeof v === 'boolean' ? (v ? 'ON' : 'OFF') : v;
+    for (const [k, fn] of Object.entries(s.extra ?? {})) {
+      const x = fn(device);
+      if (x !== undefined) out[k] = typeof x === 'boolean' ? (x ? 'ON' : 'OFF') : x;
+    }
   }
   return out;
 }
