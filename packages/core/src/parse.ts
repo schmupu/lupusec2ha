@@ -238,9 +238,11 @@ export function normalizePanel(data: unknown): Panel {
  * report state 0 ("open"), exactly like iobroker.lupusec does.
  */
 export function applyNukiDoorLink(devices: Map<string, Device>, links: Record<string, string>): void {
+  // The ids may be the panel ids (`NK:1ba3d1e4`) or the serial numbers Home Assistant shows (`1-036-57`).
+  const find = (key: string): Device | undefined => devices.get(key) ?? [...devices.values()].find(d => stableId(d) === key);
   for (const [nukiId, doorId] of Object.entries(links)) {
-    const nuki = devices.get(nukiId);
-    const door = devices.get(doorId);
+    const nuki = find(nukiId);
+    const door = find(doorId);
     if (!nuki || nuki.values.nuki_state === undefined) continue;
     if (nuki.values.nuki_state === 3 && door?.values.status_ex === true) {
       nuki.values.nuki_state = 0;

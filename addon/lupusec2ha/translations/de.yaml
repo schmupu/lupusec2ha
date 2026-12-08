@@ -22,7 +22,7 @@ configuration:
     name: Verzögerung für Regler (ms)
   nuki_door_links:
     name: Nuki-Türkontakt-Verknüpfung
-    description: "Format NK:xxxx=RF:yyyy, mehrere mit Komma"
+    description: "Format Nuki=Türkontakt mit der Seriennummer aus HA (Gerät, Seriennummer), z. B. 1-036-57=1-006-04. Mehrere mit Komma. Die Panel-IDs NK:xxxx=RF:yyyy gehen auch."
   instance:
     name: Instanzname
   log_level:

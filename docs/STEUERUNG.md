@@ -27,14 +27,17 @@ Hue-Farbmodus: Die Zentrale meldet, ob zuletzt Farbe oder Farbtemperatur gesetzt
 
 ## Nuki-Status "open"
 
-`NUKI_DOOR_LINKS=NK:<id>=RF:<kontakt>` verknüpft das Schloss mit einem Türkontakt. Ist das Schloss entriegelt und der Kontakt offen, steht der Lock auf `open`. Ohne Verknüpfung gibt es nur locked/unlocked.
+`NUKI_DOOR_LINKS=<Schloss>=<Kontakt>` verknüpft das Schloss mit einem Türkontakt, z. B. `1-036-57=1-006-04`. Als Kennung dient die Seriennummer, die HA am Gerät zeigt; die Panel-IDs (`NK:1ba3d1e4=RF:025b2510`) werden ebenfalls akzeptiert, mehrere Paare mit Komma. Ist das Schloss entriegelt und der Kontakt offen, steht der Lock auf `open`. Ohne Verknüpfung gibt es nur locked/unlocked.
+
+Bedeutung der drei Zustände und Befehle: `locked` = verriegelt (Befehl Verriegeln), `unlocked` = entriegelt, die Tür ist aber noch zu (Befehl Entriegeln), `open` = Tür steht offen (nur mit Kontakt; der Befehl Öffnen zieht die Falle, damit die Tür aufgeht). Der Name des Geräts ist der Name, den das Schloss in der Lupusec hat.
 
 ## Befehlsfluss
 
 - Topics: `lupusec2ha/<instanz>/<geräte-id>/cmd/<name>`; Namen: `power`, `brightness`, `color`, `colortemp`, `shutter`, `setpoint`, `thermomode`, `lock`, `arm1`, `arm2`.
 - Retained Befehle werden ignoriert.
 - Alle Schreibzugriffe laufen über dieselbe serielle Queue wie das Lesen (die Zentrale erlaubt nur eine Verbindung).
-- Helligkeit, Farbe, Farbtemperatur und Solltemperatur werden `EXEC_DELAY_MS` verzögert und zusammengefasst. Ein "an" direkt vor einem Helligkeits- oder Farbbefehl entfällt.
+- `EXEC_MODE=latest` (Standard): Helligkeit, Farbe, Farbtemperatur, Solltemperatur und Ein/Aus werden sofort gesendet. Läuft für dasselbe Gerät und denselben Wert noch ein Befehl, wird nur der neueste Wert gemerkt und danach gesendet; ein gleicher wartender Wert entfällt. Das "an", das HA direkt nach einem Helligkeits- oder Farbwert schickt, entfällt, und ein "aus" verwirft wartende Helligkeits- und Farbwerte des Geräts. Geräte sind voneinander unabhängig, hängen aber an derselben Verbindung zur Zentrale (Befehle gehen vor wartenden Statusabfragen).
+- `EXEC_MODE=debounce` (Verhalten bis 0.4.0): Werte werden `EXEC_DELAY_MS` nach dem letzten Wert gesendet.
 - Nuki-Befehle werden bis zu 10 Mal im Sekundentakt wiederholt, bis die Zentrale `result=1` meldet.
 
 ## Erwartungswerte (kein Flackern)

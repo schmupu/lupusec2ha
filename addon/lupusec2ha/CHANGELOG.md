@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.4
+
+- `nuki_door_links` accepts the serial numbers that Home Assistant shows on the devices (`1-036-57=1-006-04`). The panel ids still work.
+- Documentation of `exec_mode` and of the Nuki states.
+
 ## 0.4.3
 
 - The extra "on" after a brightness value is now skipped at every slider step, not only the first one (the check looks at the waiting and running slider commands of the device).

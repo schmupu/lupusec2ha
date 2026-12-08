@@ -149,6 +149,14 @@ describe('nuki door link', () => {
     applyNukiDoorLink(m, { 'NK:1': 'RF:1' });
     expect(m.get('NK:1')!.values.nuki_state).toBe(0);
   });
+  it('accepts the serial numbers shown in Home Assistant instead of the panel ids', () => {
+    const m = new Map([
+      ['NK:1', normalizeDevice({ ...f.nukiUnlocked, id: 'NK:1', area: 1, zone: 36 })!],
+      ['RF:1', normalizeDevice({ ...f.contactClosed, id: 'RF:1', area: 1, zone: 6, status_ex: 1 })!],
+    ]);
+    applyNukiDoorLink(m, { '1-036-57': '1-006-04' });
+    expect(m.get('NK:1')!.values.nuki_state).toBe(0);
+  });
   it('keeps unlocked when the door is closed', () => {
     const m = make(false);
     applyNukiDoorLink(m, { 'NK:1': 'RF:1' });

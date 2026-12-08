@@ -17,7 +17,7 @@ Connects a Lupusec alarm system (XT1 Plus, XT2, XT2 Plus, XT3) to Home Assistant
 | `controls` | entity types that may send commands: `switch`, `light`, `cover`, `climate`, `lock`, `alarm`, `remote` (IR remote buttons). An empty list means read only |
 | `exec_mode` | `latest` (default): sliders (brightness, colour, setpoint) are sent at once and, while one is under way, only the newest value is kept; `debounce`: wait `exec_delay_ms` after the last value (behaviour up to 0.4.0) |
 | `exec_delay_ms` | wait before brightness, colour and setpoint commands, so quick changes merge (default 300) |
-| `nuki_door_links` | optional, links a Nuki to a door contact for the state "open": `NK:xxxx=RF:yyyy` |
+| `nuki_door_links` | optional, links a Nuki to a door contact for the state "open": `<Nuki>=<door contact>`, several separated by comma. Use the serial numbers shown on the devices in Home Assistant, for example `1-036-57=1-006-04` (panel ids like `NK:xxxx=RF:yyyy` work too) |
 | `instance` | part of the entity ids, change only if you run two panels |
 | `mqtt_*` | only if you do not use the MQTT service of the Supervisor |
 
