@@ -79,7 +79,7 @@ Testsystem: XT2 Plus, 61 Geräte. Spalte „Test": ✔ = am Testsystem vorhanden
 | 26 | Repeater | nur Diagnose-Entitäten | – |
 | 17 / 37 | Keypad Outdoor / Keypad | nur Diagnose-Entitäten | ✔ (1+1) |
 | 81 | Smart Switch | nur Diagnose-Entitäten (Tasten später als `event`) | ✔ (1) |
-| 52 | Universal-IR-Fernbedienung | `button` je Modus | ✔ (1), niedrige Priorität |
+| 52 | Universal-IR-Fernbedienung | je Appliance ein Gerät (`<ID>-a<N>`), je benannter Taste ein `button` (Freigabe `remote`); die Tasten ergeben sich aus den Namen im Panel | ✔ (1), Tasten live bestätigt |
 
 Gemeinsame Diagnose-Entitäten je Gerät (`entity_category: diagnostic`): Batterie (`battery_ok`), Sabotage (`tamper_ok`), Signal (`rssi`), Erreichbarkeit (`reachable`), Bedingung (`cond_ok`).
 
@@ -167,14 +167,14 @@ Laufzeit-Einstellungen (später) als Konfigurations-Entitäten in HA: Poll-Inter
 
 ## 10. Meilensteine
 
-1. **M1 – Lesen:** Client, Parser, Polling, Discovery für alle Sensor- und Zentrale-Entitäten.
-2. **M2 – Schreiben:** Alarmpanel, Schalter, Dimmer, Hue, Rollladen, Thermostat, Nuki.
-3. **M3 – Verpackung:** Docker-Image und Compose, Add-on-Hülle, README, Testbericht-Vorlage.
-4. **M4 – Community:** GitHub-Mirror, Issues für Testberichte je Gerätetyp.
+1. **M1 – Lesen (fertig):** Client, Parser, Polling, Discovery für alle Sensor- und Zentrale-Entitäten.
+2. **M2 – Schreiben (fertig):** Alarmpanel, Schalter, Dimmer, Hue, Rollladen, Thermostat, Nuki und IR-Tasten. Live bestätigt bis auf den Rollladen (Bewegung nicht prüfbar). Zusätzlich: Erwartungswerte gegen Flackern, stabile Geräte-IDs (`<Bereich>-<Zone, 3 Stellen>-<Typ, 2 Stellen>`, zum Beispiel `1-046-74`; die Panel-ID steht als Hardware-Version), Aufräumen alter Discovery-Meldungen.
+3. **M3 – Verpackung (Dateien fertig):** Docker-Image und Compose laufen produktiv. Add-on-Hülle (`addon/lupusec2ha`) und Image-Workflow liegen im Repository, das Add-on ist in HAOS noch nicht installiert worden.
+4. **M4 – Community (offen):** GitHub-Mirror (Platzhalter `OWNER` in `repository.yaml` und `config.yaml` ersetzen), Issues für Testberichte je Gerätetyp.
 
 ## 11. Offene Punkte
 
-- Modus-Zuordnung Home1–3 → HA-Zustände am Gerät prüfen.
-- Rollladen: Position darstellbar oder nur Auf/Ab/Stop?
+- Modus-Zuordnung Home1–3 → HA-Zustände am Gerät prüfen (Scharf/Unscharf ist bestätigt).
+- Rollladen: Das Panel meldet keine Position, daher nur Auf/Ab/Stop mit angenommenem Zustand.
 - SIA als zusätzlicher Event-Kanal gegen die Polling-Latenz prüfen.
 - Ob die Lupus-Kameras RTSP/ONVIF anbieten (für direkte HA-Einbindung).
