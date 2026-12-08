@@ -2,11 +2,11 @@
 
 Lupusec alarm systems (XT1 Plus, XT2, XT2 Plus, XT3) for Home Assistant via MQTT Discovery.
 
-**Status:** M1 (read only). All device types of the iobroker.lupusec adapter are read and published as sensors and binary sensors; control (alarm panel, switches, lights, covers, climate, lock) follows in M2. The raw field names are derived from the adapter code and still have to be confirmed against a real panel, see `dump` below. Scope, device mapping and MQTT schema: [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md) (German).
+**Status:** M2 (read and control). All device types of the ioBroker.lupusec adapter are read and published; switches, lights (dimmer and Hue), shutters, thermostats, the Nuki lock and the alarm panel can be controlled. Control is opt-in per entity type, see `CONTROLS`. Scope, device mapping and MQTT schema: [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md), control details: [docs/STEUERUNG.md](docs/STEUERUNG.md) (both German).
 
 ## Design
 
-- TypeScript daemon (`packages/daemon`) on a shared core (`packages/core`) derived from [iobroker.lupusec](https://github.com/schmupu/ioBroker.lupusec).
+- TypeScript daemon (`packages/daemon`) on a shared core (`packages/core`) derived from [ioBroker.lupusec](https://github.com/schmupu/ioBroker.lupusec).
 - Runs as a Docker container, or later as a Home Assistant add-on built from the same image.
 - Entities are created through MQTT device-based discovery, one HA device per Lupusec device. Technical values (type, zone, area, raw status) are not exposed.
 - Not supported: webcams, SMS.
@@ -21,10 +21,14 @@ Lupusec alarm systems (XT1 Plus, XT2, XT2 Plus, XT3) for Home Assistant via MQTT
 | `MQTT_URL` (or `MQTT_HOST`, `MQTT_PORT`) | broker | `mqtt://localhost:1883` |
 | `MQTT_USERNAME`, `MQTT_PASSWORD` | broker login | |
 | `MQTT_BASE_TOPIC`, `MQTT_DISCOVERY_PREFIX` | topics | `lupusec2ha`, `homeassistant` |
-| `NUKI_DOOR_LINKS` | optional link Nuki to door contact, `NK:xxxx=RF:yyyy,...` | |
+| `CONTROLS` | entity types that may send commands: `switch`, `light`, `cover`, `climate`, `lock`, `alarm`; empty = read only | `switch,light,cover,climate` |
+| `EXEC_DELAY_MS` | wait before sending brightness, colour and setpoint commands (merges quick changes) | `300` |
+| `NUKI_DOOR_LINKS` | optional link Nuki to door contact for the state "open", `NK:xxxx=RF:yyyy,...` | |
 | `INSTANCE`, `EXPOSE_DIAGNOSTICS`, `LOG_LEVEL` | misc | `lupusec`, `true`, `info` |
 
 An optional YAML file (`/config/config.yaml` or `CONFIG_FILE`) uses the same keys; environment variables win. See `.env.example` and `docker-compose.yml`.
+
+**Security:** `lock` and `alarm` are off by default. If you enable them, do not expose the entities to Assist or the HA MCP server.
 
 The panel accepts only one web session at a time: stop the ioBroker lupusec adapter before starting this daemon.
 

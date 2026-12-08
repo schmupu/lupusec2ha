@@ -1,0 +1,45 @@
+# lupusec2ha – Steuerung (M2)
+
+## Freigabe
+
+`CONTROLS` (kommagetrennt) legt fest, welche Entitätstypen Befehle senden dürfen. Standard `switch,light,cover,climate`. `lock` und `alarm` sind sicherheitsrelevant und nur auf ausdrückliche Einstellung aktiv. Leer = nur lesen. Nicht freigegebene Typen werden gar nicht erst in HA angelegt und Befehle darauf ignoriert.
+
+## Geräte und Befehle
+
+| Gerät | HA-Entität | Befehle |
+|---|---|---|
+| Funksteckdose, Power Switch, Dimmer, Hue | `switch` / `light` | an/aus; Helligkeit; Hue: Farbe (HS) und Farbtemperatur (2200–6500 K) |
+| Rolladenrelais | `cover` | auf, zu, stopp (Position unbekannt, Anzeige angenommen) |
+| Heizkörperthermostat | `climate` | Solltemperatur (4,5–30 °C, 0,5er-Schritte), Modus off/heat/auto |
+| Nuki | `lock` + Button "Open door" | verriegeln, entriegeln, Tür öffnen |
+| Zentrale | `alarm_control_panel` je Bereich | Disarm, Away, Home, Night, Custom Bypass |
+
+Hue-Farbmodus: Die Zentrale meldet, ob zuletzt Farbe oder Farbtemperatur gesetzt wurde. Das wird an HA als `color_mode` weitergegeben.
+
+## Nuki-Status "open"
+
+`NUKI_DOOR_LINKS=NK:<id>=RF:<kontakt>` verknüpft das Schloss mit einem Türkontakt. Ist das Schloss entriegelt und der Kontakt offen, steht der Lock auf `open`. Ohne Verknüpfung gibt es nur locked/unlocked.
+
+## Befehlsfluss
+
+- Topics: `lupusec2ha/<instanz>/<geräte-id>/cmd/<name>`; Namen: `power`, `brightness`, `color`, `colortemp`, `shutter`, `setpoint`, `thermomode`, `lock`, `arm1`, `arm2`.
+- Retained Befehle werden ignoriert.
+- Alle Schreibzugriffe laufen über dieselbe serielle Queue wie das Lesen (die Zentrale erlaubt nur eine Verbindung).
+- Helligkeit, Farbe, Farbtemperatur und Solltemperatur werden `EXEC_DELAY_MS` verzögert und zusammengefasst. Ein "an" direkt vor einem Helligkeits- oder Farbbefehl entfällt.
+- Nuki-Befehle werden bis zu 10 Mal im Sekundentakt wiederholt, bis die Zentrale `result=1` meldet.
+
+## Erwartungswerte (kein Flackern)
+
+Die Zentrale liefert den neuen Wert erst kurz nach dem Befehl, ein bereits laufender Poll kann noch den alten Wert zurückgeben. Damit der Schalter nicht kurz zurücksprint:
+
+1. Ein Befehl legt die erwarteten Werte fest und veröffentlicht sofort den erwarteten Zustand.
+2. Der erwartete Wert bleibt, bis die Zentrale ihn bestätigt (mit Toleranz bei Farbe und Temperatur) oder die Haltezeit endet (10 s, Nuki 30 s). Danach gilt wieder der Wert der Zentrale.
+3. Schlägt der Befehl fehl, wird die Erwartung verworfen.
+
+## Gemessene Laufzeiten
+
+Drei Gerätelisten lesen: ca. 210 ms. Ein Dimmer- oder Hue-Befehl: ca. 1,2 s, ein Schaltbefehl ca. 1,1 s. Die Dauer liegt an der Zentrale, nicht am Daemon.
+
+## Teststatus
+
+Live bestätigt (XT2 Plus): Funksteckdose, LED Helligkeit/Farbe/Farbtemperatur, Thermostat Solltemperatur, Nuki verriegeln und öffnen. Rolladen: Befehle werden ohne Fehler gesendet. Alarmpanel: nicht live getestet. Bekannt: Power Switch 1/2 und der ungekoppelte Smart Switch liefern keinen verlässlichen Zustand.
