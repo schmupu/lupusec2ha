@@ -127,6 +127,19 @@ describe('Publisher', () => {
     expect(mq.count(configTopic(topics, 'RF:025b2510'))).toBe(2);
   });
 
+  it('clears the old discovery message when entities of a device disappear', async () => {
+    const mq = new FakeMqtt();
+    const pub = new Publisher(mq, topics, true);
+    await pub.handle(snapshot(f.contactClosed));
+    const cfg = configTopic(topics, 'RF:025b2510');
+    const { battery_ok, ...withoutBattery } = f.contactClosed;
+    await pub.handle(snapshot(withoutBattery));
+    const payloads = mq.messages.filter(m => m.topic === cfg).map(m => m.payload);
+    expect(payloads).toHaveLength(3);
+    expect(payloads[1]).toBe('');
+    expect(payloads[2]).not.toBe('');
+  });
+
   it('removes a device after it was missing for several snapshots', async () => {
     const mq = new FakeMqtt();
     const pub = new Publisher(mq, topics, true);

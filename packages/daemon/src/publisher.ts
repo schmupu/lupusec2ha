@@ -14,6 +14,8 @@ export class Publisher {
   private sent = new Map<string, string>();
   private missing = new Map<string, number>();
   private known = new Set<string>();
+  /** Component keys last announced per device. */
+  private components = new Map<string, Set<string>>();
   private last?: Snapshot;
   private online = false;
 
@@ -67,6 +69,16 @@ export class Publisher {
 
   private async publishDevice(device: Parameters<typeof buildState>[0], specs: Parameters<typeof buildState>[1]): Promise<void> {
     this.known.add(device.id);
+    // Home Assistant keeps components that vanish from a device discovery message. If entities were dropped,
+    // clear the old message first so that they disappear.
+    const keys = new Set(specs.map(s => s.key));
+    const before = this.components.get(device.id);
+    if (before && [...before].some(k => !keys.has(k))) {
+      log.info(`Entities of ${device.id} changed, announcing the device again`);
+      await this.mqtt.publish(configTopic(this.topics, device.id), '', { retain: true, qos: 1 });
+      this.sent.delete(configTopic(this.topics, device.id));
+    }
+    this.components.set(device.id, keys);
     await this.put(configTopic(this.topics, device.id), JSON.stringify(buildDiscovery(this.topics, device, specs)), true);
     await this.put(stateTopic(this.topics, device.id), JSON.stringify(buildState(device, specs)), true);
   }
@@ -78,6 +90,7 @@ export class Publisher {
     this.sent.delete(configTopic(this.topics, id));
     this.sent.delete(stateTopic(this.topics, id));
     this.known.delete(id);
+    this.components.delete(id);
     this.missing.delete(id);
   }
 
