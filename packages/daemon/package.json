@@ -6,7 +6,7 @@
   "main": "dist/main.js",
   "scripts": { "build": "tsc -b", "start": "node dist/main.js" },
   "dependencies": {
-    "@lupusec2ha/core": "0.1.0",
+    "@lupusec2ha/core": "0.4.0",
     "mqtt": "^5.10.0",
     "yaml": "^2.6.0"
   },
