@@ -1,0 +1,90 @@
+import type { Snapshot } from '@lupusec2ha/core';
+import { buildDiscovery, buildState, configTopic, statusTopic, stateTopic, type TopicConfig } from './discovery.js';
+import { log } from './log.js';
+import { PANEL_ID, panelAsDevice, panelSpecs, specsFor } from './mapping.js';
+
+/** The small part of an MQTT client the publisher needs (eases testing). */
+export interface MqttLike {
+  publish(topic: string, payload: string, opts: { retain: boolean; qos: 0 | 1 }): Promise<unknown> | unknown;
+}
+
+const MISSING_BEFORE_REMOVAL = 5;
+
+export class Publisher {
+  private sent = new Map<string, string>();
+  private missing = new Map<string, number>();
+  private known = new Set<string>();
+  private last?: Snapshot;
+  private online = false;
+
+  constructor(
+    private readonly mqtt: MqttLike,
+    private readonly topics: TopicConfig,
+    private readonly exposeDiagnostics: boolean,
+  ) {}
+
+  /** Publish bridge availability. */
+  async setOnline(online: boolean): Promise<void> {
+    this.online = online;
+    await this.put(statusTopic(this.topics), online ? 'online' : 'offline', true);
+  }
+
+  /** Forget what was sent and publish everything again (new MQTT session, Home Assistant restart). */
+  async republishAll(): Promise<void> {
+    this.sent.clear();
+    await this.put(statusTopic(this.topics), this.online ? 'online' : 'offline', true);
+    if (this.last) await this.handle(this.last);
+  }
+
+  async handle(snapshot: Snapshot): Promise<void> {
+    this.last = snapshot;
+    const seen = new Set<string>();
+
+    const panel = panelAsDevice(snapshot.panel);
+    await this.publishDevice(panel, panelSpecs(panel, this.exposeDiagnostics));
+    seen.add(PANEL_ID);
+
+    for (const device of snapshot.devices.values()) {
+      const specs = specsFor(device, this.exposeDiagnostics);
+      if (specs.length === 0) {
+        log.debug(`No entities for ${device.id} (${device.typeName}, family ${device.family})`);
+        continue;
+      }
+      await this.publishDevice(device, specs);
+      seen.add(device.id);
+    }
+
+    for (const id of [...this.known]) {
+      if (seen.has(id)) {
+        this.missing.delete(id);
+        continue;
+      }
+      const n = (this.missing.get(id) ?? 0) + 1;
+      this.missing.set(id, n);
+      if (n >= MISSING_BEFORE_REMOVAL) await this.remove(id);
+    }
+  }
+
+  private async publishDevice(device: Parameters<typeof buildState>[0], specs: Parameters<typeof buildState>[1]): Promise<void> {
+    this.known.add(device.id);
+    await this.put(configTopic(this.topics, device.id), JSON.stringify(buildDiscovery(this.topics, device, specs)), true);
+    await this.put(stateTopic(this.topics, device.id), JSON.stringify(buildState(device, specs)), true);
+  }
+
+  private async remove(id: string): Promise<void> {
+    log.info(`Device ${id} is gone, removing it from Home Assistant`);
+    await this.mqtt.publish(configTopic(this.topics, id), '', { retain: true, qos: 1 });
+    await this.mqtt.publish(stateTopic(this.topics, id), '', { retain: true, qos: 1 });
+    this.sent.delete(configTopic(this.topics, id));
+    this.sent.delete(stateTopic(this.topics, id));
+    this.known.delete(id);
+    this.missing.delete(id);
+  }
+
+  /** Publish only when the payload changed since the last time. */
+  private async put(topic: string, payload: string, retain: boolean): Promise<void> {
+    if (this.sent.get(topic) === payload) return;
+    await this.mqtt.publish(topic, payload, { retain, qos: 1 });
+    this.sent.set(topic, payload);
+  }
+}
