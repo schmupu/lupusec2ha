@@ -117,6 +117,22 @@ Umsetzung:
 - `unique_id` je Entität aus Zentrale-Instanz + Geräte-ID + Datenpunkt; Geräte-ID wie von der Zentrale geliefert (z. B. `RF:025b2510`).
 - Re-Publish der Discovery bei `homeassistant/status` = `online`.
 
+## 7a. Entitäts-Policy und Kapselung für HA
+
+Schichten: `core` (neutrales Gerätemodell mit allen Rohdaten) → deklarative Mapping-Tabelle (pro Typ: Plattform, device_class, Kategorie) → HA-Publisher (eine gerätebasierte Discovery-Nachricht je Gerät mit mehreren Komponenten, Pflichtfeld `origin`). `core` kennt weder MQTT noch HA.
+
+| Kategorie | Beispiele | In HA |
+|---|---|---|
+| Hauptentitäten | Kontakt, Temperatur, Schalter, Lock, Alarmpanel | sichtbar |
+| Diagnose | Batterie, Sabotage, Erreichbarkeit | `entity_category: diagnostic` |
+| Technisch, nützlich | Signalstärke (`rssi`), `cond_ok` | Diagnose, `enabled_by_default: false` |
+| Nur intern | `type`, `type_name`, `area`, `zone`, `status`, `alarm_status`, `logmsg`, Rohwerte wie `status_ex` | nicht veröffentlicht |
+
+- Geräteinfo statt Entitäten: `model` = Typname, `identifiers` = Geräte-ID, `name` aus der Lupus-App, `via_device` = Zentrale.
+- Unbekannte Typen: nur Diagnose-Entitäten, kein Roh-Dump.
+- Option `expose_diagnostics` (Standard: true) schaltet die Diagnose-Entitäten ab.
+- Entfernen eines Geräts: leere Nachricht auf dem Config-Topic. `unique_id`s müssen über Updates stabil bleiben.
+
 ## 8. Konfiguration
 
 Ein Schema für beide Betriebsarten. Docker: Umgebungsvariablen und optionale `config.yaml`; Add-on: dieselben Felder im Add-on-Formular.
