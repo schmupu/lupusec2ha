@@ -1,0 +1,18 @@
+{
+  "name": "lupusec2ha",
+  "private": true,
+  "version": "0.1.0",
+  "license": "MIT",
+  "workspaces": ["packages/core", "packages/daemon"],
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "build": "npm run build -w @lupusec2ha/core && npm run build -w @lupusec2ha/daemon",
+    "test": "vitest run",
+    "typecheck": "tsc -b packages/core packages/daemon"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.0",
+    "vitest": "^2.1.0"
+  }
+}

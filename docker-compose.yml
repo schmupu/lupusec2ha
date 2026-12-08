@@ -1,0 +1,17 @@
+# Example stack. Put the secrets into the .env file next to this file (see .env.example).
+services:
+  lupusec2ha:
+    build: .
+    container_name: lupusec2ha
+    restart: unless-stopped
+    environment:
+      LUPUSEC_HOST: ${LUPUSEC_HOST}
+      LUPUSEC_USERNAME: ${LUPUSEC_USERNAME:-admin}
+      LUPUSEC_PASSWORD: ${LUPUSEC_PASSWORD}
+      LUPUSEC_POLL_INTERVAL: ${LUPUSEC_POLL_INTERVAL:-2}
+      MQTT_URL: ${MQTT_URL}
+      MQTT_USERNAME: ${MQTT_USERNAME:-}
+      MQTT_PASSWORD: ${MQTT_PASSWORD:-}
+      # Optional: Nuki id=door contact id, comma separated
+      NUKI_DOOR_LINKS: ${NUKI_DOOR_LINKS:-}
+      LOG_LEVEL: ${LOG_LEVEL:-info}

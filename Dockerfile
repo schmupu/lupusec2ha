@@ -1,0 +1,20 @@
+FROM node:22-alpine AS build
+WORKDIR /app
+COPY package.json tsconfig.base.json ./
+COPY packages/core/package.json packages/core/
+COPY packages/daemon/package.json packages/daemon/
+RUN npm install --no-audit --no-fund
+COPY packages packages
+RUN npx tsc -b packages/core packages/daemon && npm prune --omit=dev
+
+FROM node:22-alpine
+ENV NODE_ENV=production
+WORKDIR /app
+COPY --from=build /app/package.json ./
+COPY --from=build /app/node_modules node_modules
+COPY --from=build /app/packages/core/package.json packages/core/package.json
+COPY --from=build /app/packages/core/dist packages/core/dist
+COPY --from=build /app/packages/daemon/package.json packages/daemon/package.json
+COPY --from=build /app/packages/daemon/dist packages/daemon/dist
+USER node
+CMD ["node", "packages/daemon/dist/main.js"]
