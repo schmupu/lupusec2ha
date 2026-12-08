@@ -11,10 +11,10 @@ Connects a Lupusec alarm system (XT1 Plus, XT2, XT2 Plus, XT3) to Home Assistant
 
 | Option | Meaning |
 |---|---|
-| `lupusec_host`, `lupusec_port`, `lupusec_https` | address of the panel |
+| `lupusec_host`, `lupusec_port`, `lupusec_https` | address of the panel (use its IP address, not a name that goes through a reverse proxy) |
 | `lupusec_username`, `lupusec_password` | login of the web interface |
 | `poll_interval` | seconds between polls (default 2) |
-| `controls` | entity types that may send commands: `switch`, `light`, `cover`, `climate`, `lock`, `alarm`. An empty list means read only |
+| `controls` | entity types that may send commands: `switch`, `light`, `cover`, `climate`, `lock`, `alarm`, `remote` (IR remote buttons). An empty list means read only |
 | `exec_delay_ms` | wait before brightness, colour and setpoint commands, so quick changes merge (default 300) |
 | `nuki_door_links` | optional, links a Nuki to a door contact for the state "open": `NK:xxxx=RF:yyyy` |
 | `instance` | part of the entity ids, change only if you run two panels |
