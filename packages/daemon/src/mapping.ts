@@ -19,7 +19,7 @@ export interface CmdTopics {
 export interface EntitySpec {
   /** Unique within the device; also the key in the JSON state payload. */
   key: string;
-  component: 'binary_sensor' | 'sensor' | 'switch' | 'light' | 'cover' | 'climate' | 'lock' | 'alarm_control_panel';
+  component: 'binary_sensor' | 'sensor' | 'switch' | 'light' | 'cover' | 'climate' | 'lock' | 'alarm_control_panel' | 'button';
   /** Empty string: the entity takes the name of the device. */
   name: string;
   /** Entity accepts commands; only present when this control is enabled. */
@@ -143,6 +143,12 @@ const LOCK: EntitySpec = {
   discovery: t => ({ command_topic: t.cmd('lock'), payload_lock: 'LOCK', payload_unlock: 'UNLOCK', payload_open: 'OPEN' }),
 };
 
+// Home Assistant shows "open" only in the lock's more-info dialog, so it is also offered as a button.
+const OPEN_DOOR: EntitySpec = {
+  key: 'door_open', component: 'button', control: 'lock', name: 'Open door', icon: 'mdi:door-open', always: true, value: () => undefined,
+  discovery: t => ({ command_topic: t.cmd('lock'), payload_press: 'OPEN' }),
+};
+
 const FAMILY: Record<string, EntitySpec[]> = {
   type_contact: [
     { key: 'contact', component: 'binary_sensor', name: 'Contact', deviceClass: 'opening', value: val('status_ex') },
@@ -214,6 +220,7 @@ const FAMILY: Record<string, EntitySpec[]> = {
   ],
   type_nuki: [
     LOCK,
+    OPEN_DOOR,
     {
       key: 'lock', component: 'sensor', name: 'Lock state', deviceClass: 'enum', icon: 'mdi:door-closed-lock', hiddenBy: 'lock',
       options: ['open', 'locked', 'unlocked'],

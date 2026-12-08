@@ -113,7 +113,8 @@ describe('control entities', () => {
   it('lock and alarm panel only when enabled', () => {
     expect(specsFor(nuki, false, new Set<Control>(['switch', 'light', 'cover', 'climate'])).map(s => s.component)).toEqual(['sensor']);
     const specs = specsFor(nuki, false, ALL);
-    expect(specs.map(s => `${s.component}:${s.key}`)).toEqual(['lock:door_lock']);
+    expect(specs.map(s => `${s.component}:${s.key}`)).toEqual(['lock:door_lock', 'button:door_open']);
+    expect((buildDiscovery(topics, nuki, specs).components as any).door_open).toMatchObject({ platform: 'button', payload_press: 'OPEN', command_topic: expect.stringContaining('/cmd/lock') });
     expect(buildState(nuki, specs)).toEqual({ door_lock: 'UNLOCKED' });
 
     const panel = panelAsDevice(normalizePanel(f.panelCond));

@@ -45,7 +45,7 @@ export function buildDiscovery(c: TopicConfig, device: Device, specs: EntitySpec
       unique_id: `${node}_${s.key}`,
     };
     // The state topic is set per component (not shared) because covers have no state topic.
-    if (s.component !== 'cover') comp.state_topic = state;
+    if (s.component !== 'cover' && s.component !== 'button') comp.state_topic = state;
     if (TEMPLATED.has(s.component)) comp.value_template = `{{ value_json.${s.key} }}`;
     if (s.component === 'light') comp.state_value_template = `{{ value_json.${s.key} }}`;
     if (s.deviceClass) comp.device_class = s.deviceClass;
