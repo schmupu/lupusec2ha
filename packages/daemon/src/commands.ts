@@ -1,6 +1,7 @@
 import { runCommand, type Command, type Device, type LupusecClient, type Snapshot } from '@lupusec2ha/core';
 import { parseCmdTopic, safeId, type TopicConfig } from './discovery.js';
 import { log } from './log.js';
+import { expectedBy, type Expectations } from './expectations.js';
 import type { Control } from './mapping.js';
 
 const ARM_MODES: Record<string, 0 | 1 | 2 | 3 | 4> = { DISARM: 0, ARM_AWAY: 1, ARM_HOME: 2, ARM_NIGHT: 3, ARM_CUSTOM_BYPASS: 4 };
@@ -15,6 +16,8 @@ export interface HandlerOptions {
   controls: ReadonlySet<Control>;
   /** Debounce time for slider-like commands in ms. */
   delayMs: number;
+  /** Values a command should produce are shown until the panel confirms them. */
+  expectations?: Expectations;
   /** Called after a command was sent, to read back the new state. */
   afterCommand: () => void;
 }
@@ -65,12 +68,19 @@ export class CommandHandler {
   }
 
   private async send(device: Device | undefined, command: Command, topic: string): Promise<void> {
+    const expected = expectedBy(device, command);
+    this.opts.expectations?.expect(expected);
     try {
       log.info(`Command ${topic}: ${JSON.stringify(command)}`);
       const ok = await runCommand(this.client, device, command);
-      if (!ok) log.warn(`The device did not confirm the command ${topic}`);
+      if (ok) this.opts.expectations?.release(expected, command.kind === 'lock' ? 30_000 : undefined);
+      else {
+        log.warn(`The device did not confirm the command ${topic}`);
+        this.opts.expectations?.cancel(expected);
+      }
     } catch (e) {
       log.error(`Command ${topic} failed`, (e as Error).message);
+      this.opts.expectations?.cancel(expected);
     } finally {
       this.opts.afterCommand();
     }

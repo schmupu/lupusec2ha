@@ -2,6 +2,7 @@ import { LupusecClient, Poller, type Snapshot } from '@lupusec2ha/core';
 import mqtt from 'mqtt';
 import { loadConfig } from './config.js';
 import { CommandHandler } from './commands.js';
+import { Expectations } from './expectations.js';
 import { cmdSubscription, statusTopic, type TopicConfig } from './discovery.js';
 import { log, setLogLevel } from './log.js';
 import { Publisher } from './publisher.js';
@@ -71,12 +72,13 @@ async function run(): Promise<void> {
     controls,
   );
   let latest: Snapshot | undefined;
+  const expectations = new Expectations();
   const afterCommand = (): void => {
     // The panel needs a moment to apply a command, so read back twice.
     setTimeout(() => void poller.refresh(), 1000).unref();
     setTimeout(() => void poller.refresh(), 4000).unref();
   };
-  const handler = new CommandHandler(client, topics, () => latest, { controls, delayMs: cfg.execDelayMs, afterCommand });
+  const handler = new CommandHandler(client, topics, () => latest, { controls, delayMs: cfg.execDelayMs, afterCommand, expectations });
 
   mq.on('connect', () => {
     log.info(`MQTT connected to ${cfg.mqtt.url}`);
@@ -108,7 +110,8 @@ async function run(): Promise<void> {
   poller.on('snapshot', s => {
     errorLogged = 0;
     latest = s;
-    publisher.handle(s).catch(e => log.error('publish failed', e));
+    // `latest` stays the panel's own view (commands are planned from it); Home Assistant sees the expected values.
+    publisher.handle(expectations.apply(s)).catch(e => log.error('publish failed', e));
   });
   poller.on('online', online => {
     log.info(online ? 'Panel reachable' : 'Panel not reachable, marking entities unavailable');
