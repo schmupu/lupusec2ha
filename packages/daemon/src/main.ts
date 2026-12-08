@@ -52,6 +52,7 @@ async function run(): Promise<void> {
   const poller = new Poller(client, { fastMs: cfg.lupusec.pollInterval * 1000, nukiDoorLinks: cfg.nukiDoorLinks });
 
   const controls = new Set(cfg.controls);
+  const configPrefix = `${cfg.mqtt.discoveryPrefix}/device/lupusec2ha_${cfg.instance}_`;
   log.info(`Controls enabled: ${cfg.controls.join(', ') || 'none (read-only)'}`);
 
   const mq = mqtt.connect(cfg.mqtt.url, {
@@ -81,10 +82,16 @@ async function run(): Promise<void> {
     log.info(`MQTT connected to ${cfg.mqtt.url}`);
     void mq.subscribeAsync(`${cfg.mqtt.discoveryPrefix}/status`);
     if (controls.size) void mq.subscribeAsync(cmdSubscription(topics));
+    // Retained discovery of an earlier run: lets the publisher clear entities that no longer exist.
+    void mq.subscribeAsync(`${configPrefix}+/config`);
     void publisher.republishAll().catch(e => log.error('republish failed', e));
   });
   mq.on('error', e => log.error('MQTT error', e.message));
   mq.on('message', (topic, payload, packet) => {
+    if (topic.startsWith(configPrefix)) {
+      publisher.learn(topic, payload.toString());
+      return;
+    }
     // Retained commands are stale (e.g. from before a restart) and must never be executed.
     if (packet.retain) return;
     if (topic.startsWith(`${cfg.mqtt.baseTopic}/${cfg.instance}/`)) {

@@ -125,6 +125,20 @@ describe('control entities', () => {
   });
 });
 
+describe('Publisher with retained discovery from an earlier run', () => {
+  it('clears the device config first when a learned component is gone', async () => {
+    const sent: { topic: string; payload: string }[] = [];
+    const { Publisher } = await import('../src/publisher.js');
+    const { configTopic } = await import('../src/discovery.js');
+    const pub = new Publisher({ publish: (t, p) => void sent.push({ topic: t, payload: p }) }, topics, false, new Set<Control>(['switch']));
+    pub.learn(configTopic(topics, plug.id), JSON.stringify({ components: { relay: {}, switch: {} } }));
+    await pub.handle({ panel: normalizePanel(f.panelCond), devices: new Map([[plug.id, plug]]), timestamp: 0 });
+    const cfg = sent.filter(m => m.topic === configTopic(topics, plug.id));
+    expect(cfg[0].payload).toBe('');
+    expect(Object.keys(JSON.parse(cfg[1].payload).components)).toEqual(['relay']);
+  });
+});
+
 describe('command topics', () => {
   it('round-trips', () => {
     const t = cmdTopic(topics, 'RF:aa11', 'power');
