@@ -1,5 +1,9 @@
 # lupusec2ha – Steuerung (M2)
 
+## Geräte-IDs
+
+Ein Gerät wird in HA über `<Bereich>-<Zone, 3 Stellen>-<Typ, 2 Stellen>` erkannt, zum Beispiel `1-046-74`. Die ID der Zentrale (`ZS:2a4f01`) ändert sich, wenn ein Zigbee-Gerät sich neu im Netz anmeldet; Bereich, Zone und Typ bleiben. Die Zentralen-ID wird nur für Befehle verwendet und steht in HA als Seriennummer. Ändert man Bereich oder Zone eines Geräts in der Zentrale oder legt in einer Zone ein Gerät mit anderem Typ an, entsteht ein neues Gerät in HA. Einmalige Einträge unter einer alten ID räumt der Daemon beim Start ab. Zwei Geräte mit gleicher Kennung bekommen ein Suffix `-2`.
+
 ## Freigabe
 
 `CONTROLS` (kommagetrennt) legt fest, welche Entitätstypen Befehle senden dürfen. Standard `switch,light,cover,climate`. `lock` und `alarm` sind sicherheitsrelevant und nur auf ausdrückliche Einstellung aktiv. Leer = nur lesen. Nicht freigegebene Typen werden gar nicht erst in HA angelegt und Befehle darauf ignoriert.
