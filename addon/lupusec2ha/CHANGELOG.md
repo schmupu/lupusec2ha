@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.3
+
+- The extra "on" after a brightness value is now skipped at every slider step, not only the first one (the check looks at the waiting and running slider commands of the device).
+
 ## 0.4.2
 
 - The extra "on" that Home Assistant sends right after a brightness or colour value is skipped without any waiting. A plain "on" is sent at once.

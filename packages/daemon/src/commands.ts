@@ -83,7 +83,7 @@ export class CommandHandler {
     if (mode === 'latest' && device) {
       // HA sends the brightness first and "on" right after it. If a brightness or colour that switches the light on
       // is still waiting or under way, the "on" is not needed (saves a slow round trip, no waiting involved).
-      if (lightOn && this.opts.expectations?.isPending(device.id, 'status_ex', true)) {
+      if (lightOn && this.sliderBusy(t.safeId)) {
         log.debug(`Skipping "on" of ${t.safeId}: a brightness or colour command switches it on already`);
         return;
       }
@@ -116,6 +116,15 @@ export class CommandHandler {
     for (const t of this.timers.values()) clearTimeout(t);
     this.timers.clear();
     this.pending.clear();
+  }
+
+  /** A brightness, colour or colour temperature command of this device is waiting or under way. */
+  private sliderBusy(safeDeviceId: string): boolean {
+    for (const name of LIGHT_VALUE) {
+      const key = `${safeDeviceId}:${name}`;
+      if (this.running.has(key) || this.pending.has(key)) return true;
+    }
+    return false;
   }
 
   /** Forget slider values of a device that are still waiting; they are overtaken by a switch-off. */

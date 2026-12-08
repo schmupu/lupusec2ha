@@ -223,6 +223,20 @@ describe('CommandHandler', () => {
     expect(posts().map(r => r.path)).toEqual(['/action/deviceSwitchDimmerPost']);
   });
 
+  it('drops "on" after every slider step, also when the light is on already', async () => {
+    const { handler, posts } = await setup();
+    const step = async (v: string): Promise<void> => {
+      await Promise.all([
+        handler.handle('lupusec2ha/lupusec/ZS_d1/cmd/brightness', v),
+        handler.handle('lupusec2ha/lupusec/ZS_d1/cmd/power', 'ON'),
+      ]);
+    };
+    await step('40');
+    await step('80');
+    await new Promise(r => setTimeout(r, 100));
+    expect(posts().map(r => r.path)).toEqual(['/action/deviceSwitchDimmerPost', '/action/deviceSwitchDimmerPost']);
+  });
+
   it('sends a plain "on" at once, without waiting', async () => {
     const { handler, posts } = await setup();
     const t0 = Date.now();
