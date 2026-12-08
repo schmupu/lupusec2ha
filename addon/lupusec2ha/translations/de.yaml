@@ -1,0 +1,35 @@
+configuration:
+  lupusec_host:
+    name: Adresse der Zentrale
+    description: IP-Adresse oder Hostname der Lupusec-Zentrale
+  lupusec_port:
+    name: Port
+  lupusec_https:
+    name: HTTPS verwenden
+  lupusec_username:
+    name: Benutzer
+  lupusec_password:
+    name: Passwort
+  poll_interval:
+    name: Abfrageintervall (Sekunden)
+  controls:
+    name: Steuerbare Entitäten
+    description: Leer bedeutet nur lesen. Schloss und Alarm sind sicherheitsrelevant und nicht für Assist oder den HA-MCP freigeben.
+  exec_delay_ms:
+    name: Verzögerung für Regler (ms)
+  nuki_door_links:
+    name: Nuki-Türkontakt-Verknüpfung
+    description: "Format NK:xxxx=RF:yyyy, mehrere mit Komma"
+  instance:
+    name: Instanzname
+  log_level:
+    name: Log-Level
+  mqtt_host:
+    name: MQTT-Host (optional)
+    description: Nur ausfüllen, wenn nicht der MQTT-Dienst des Supervisors genutzt wird
+  mqtt_port:
+    name: MQTT-Port
+  mqtt_username:
+    name: MQTT-Benutzer
+  mqtt_password:
+    name: MQTT-Passwort

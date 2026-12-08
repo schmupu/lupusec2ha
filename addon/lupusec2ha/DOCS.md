@@ -1,0 +1,29 @@
+# Lupusec to Home Assistant
+
+Connects a Lupusec alarm system (XT1 Plus, XT2, XT2 Plus, XT3) to Home Assistant. Devices appear through MQTT Discovery, one HA device per Lupusec device.
+
+## Before you start
+
+1. Install and start an MQTT broker (for example the Mosquitto add-on) and the MQTT integration.
+2. Stop every other client of the panel. It accepts only **one web session at a time**: the ioBroker lupusec adapter, lupusec2mqtt and the Lupus app's web view must not run in parallel.
+
+## Options
+
+| Option | Meaning |
+|---|---|
+| `lupusec_host`, `lupusec_port`, `lupusec_https` | address of the panel |
+| `lupusec_username`, `lupusec_password` | login of the web interface |
+| `poll_interval` | seconds between polls (default 2) |
+| `controls` | entity types that may send commands: `switch`, `light`, `cover`, `climate`, `lock`, `alarm`. An empty list means read only |
+| `exec_delay_ms` | wait before brightness, colour and setpoint commands, so quick changes merge (default 300) |
+| `nuki_door_links` | optional, links a Nuki to a door contact for the state "open": `NK:xxxx=RF:yyyy` |
+| `instance` | part of the entity ids, change only if you run two panels |
+| `mqtt_*` | only if you do not use the MQTT service of the Supervisor |
+
+## Security
+
+`lock` and `alarm` are off by default. If you enable them, do not expose these entities to Assist or the HA MCP server, otherwise a voice command or an agent can open the door or disarm the alarm.
+
+## Support
+
+Please report your device types and what works in an issue, so the support table can grow.
