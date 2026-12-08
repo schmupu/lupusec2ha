@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.2
+
+- The extra "on" that Home Assistant sends right after a brightness or colour value is skipped without any waiting. A plain "on" is sent at once.
+- Commands go before waiting status polls at the panel.
+- Switch on/off are summed up like sliders; "off" drops brightness values that are still waiting.
+- `exec_mode: debounce` still gives the old behaviour.
+
 ## 0.4.1
 
 - Sliders (brightness, colour, colour temperature, setpoint) are sent at once; while a command is under way only the newest value is kept and sent right after it. The pace follows the panel instead of a fixed wait.

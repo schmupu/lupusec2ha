@@ -1,7 +1,7 @@
 {
   "name": "lupusec2ha",
   "private": true,
-  "version": "0.4.1",
+  "version": "0.4.2",
   "license": "MIT",
   "workspaces": ["packages/core", "packages/daemon"],
   "engines": { "node": ">=20" },

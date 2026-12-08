@@ -27,6 +27,12 @@ export class Expectations {
     private readonly now: () => number = Date.now,
   ) {}
 
+  /** A command that should produce this value is still waiting or under way. */
+  isPending(id: string, key: string, value: Scalar): boolean {
+    const item = this.items.get(`${id}|${key}`);
+    return item !== undefined && item.until === Infinity && item.value === value;
+  }
+
   /** Expect values; they are held without a time limit until `release` (the command is in flight). */
   expect(list: Expected[]): void {
     for (const e of list) this.items.set(`${e.id}|${e.key}`, { ...e, until: Infinity });

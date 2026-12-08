@@ -29,7 +29,9 @@ export class LupusecClient {
   private readonly agent: http.Agent | https.Agent;
   private token = '';
   private tokenTime = 0;
-  private queue: Promise<unknown> = Promise.resolve();
+  /** Requests waiting for their turn: commands (`high`) go before polls (`low`). */
+  private readonly waiting: { high: Array<() => void>; low: Array<() => void> } = { high: [], low: [] };
+  private busy = false;
 
   constructor(private readonly opts: ClientOptions) {
     this.auth = 'Basic ' + Buffer.from(`${opts.username}:${opts.password}`).toString('base64');
@@ -46,9 +48,10 @@ export class LupusecClient {
     return this.enqueue(() => this.withToken(token => this.request('GET', path, token)));
   }
 
-  post(path: string, form: Record<string, string | number | boolean>): Promise<Response> {
+  /** `priority`: the request goes before waiting polls (used for commands). */
+  post(path: string, form: Record<string, string | number | boolean>, opts: { priority?: boolean } = {}): Promise<Response> {
     const body = new URLSearchParams(Object.entries(form).map(([k, v]) => [k, String(v)])).toString();
-    return this.enqueue(() => this.withToken(token => this.request('POST', path, token, body)));
+    return this.enqueue(() => this.withToken(token => this.request('POST', path, token, body)), opts.priority);
   }
 
   /** Force a new token on the next request. */
@@ -56,10 +59,29 @@ export class LupusecClient {
     this.token = '';
   }
 
-  private enqueue<T>(fn: () => Promise<T>): Promise<T> {
-    const run = this.queue.then(fn, fn);
-    this.queue = run.catch(() => undefined);
-    return run;
+  /** One request at a time; a request with priority overtakes the waiting ones without priority. */
+  private enqueue<T>(fn: () => Promise<T>, priority = false): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      const job = (): void => {
+        Promise.resolve()
+          .then(fn)
+          .then(resolve, reject)
+          .finally(() => {
+            this.busy = false;
+            this.next();
+          });
+      };
+      (priority ? this.waiting.high : this.waiting.low).push(job);
+      this.next();
+    });
+  }
+
+  private next(): void {
+    if (this.busy) return;
+    const job = this.waiting.high.shift() ?? this.waiting.low.shift();
+    if (!job) return;
+    this.busy = true;
+    job();
   }
 
   private async withToken<T>(fn: (token: string) => Promise<T>): Promise<T> {

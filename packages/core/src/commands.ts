@@ -106,13 +106,13 @@ export async function runCommand(client: LupusecClient, device: Device | undefin
   const actions = planCommand(device, cmd);
   for (const a of actions) {
     if (cmd.kind !== 'lock') {
-      await client.post(a.path, a.form);
+      await client.post(a.path, a.form, { priority: true });
       continue;
     }
     const tries = opts.nukiRetries ?? 10;
     let ok = false;
     for (let i = 0; i < tries && !ok; i++) {
-      const res = await client.post(a.path, a.form);
+      const res = await client.post(a.path, a.form, { priority: true });
       ok = (res.data as { result?: number } | undefined)?.result === 1;
       if (!ok && i < tries - 1) await new Promise(r => setTimeout(r, opts.nukiRetryMs ?? 1000));
     }

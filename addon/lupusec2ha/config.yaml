@@ -1,5 +1,5 @@
 name: Lupusec to Home Assistant
-version: "0.4.1"
+version: "0.4.2"
 slug: lupusec2ha
 description: Lupusec alarm systems (XT1 Plus, XT2, XT2 Plus, XT3) as Home Assistant devices via MQTT Discovery
 url: https://github.com/schmupu/lupusec2ha

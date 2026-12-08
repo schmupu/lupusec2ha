@@ -28,6 +28,18 @@ describe('LupusecClient', () => {
     expect(panel.maxConcurrent).toBe(1);
   });
 
+  it('lets a command overtake waiting polls', async () => {
+    await client.panelCond(); // token fetched
+    panel.requests.length = 0;
+    const a = client.panelCond();
+    const b = client.deviceRows();
+    const c = client.post('/action/haExecutePost', { exec: 'a=1&z=1&sw=on&pd=' }, { priority: true });
+    await Promise.all([a, b, c]);
+    const order = panel.requests.filter(r => r.path !== '/action/tokenGet').map(r => r.path);
+    expect(order[0]).toBe('/action/panelCondGet');
+    expect(order[1]).toBe('/action/haExecutePost');
+  });
+
   it('merges the three device lists', async () => {
     const rows = await client.deviceRows();
     expect(rows.map(r => r.id)).toEqual(['RF:025b2510', 'ZS:0eed01', 'NK:1ba3d1e4', 'RF:99', 'ZS:a61d01']);

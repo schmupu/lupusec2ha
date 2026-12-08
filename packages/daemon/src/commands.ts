@@ -78,21 +78,31 @@ export class CommandHandler {
       log.warn(`Control "${parsed.control}" is not enabled, ignoring ${topic}`);
       return;
     }
+    const mode = this.opts.mode ?? 'latest';
+    const lightOn = t.name === 'power' && parsed.control === 'light' && parsed.command.kind === 'power' && parsed.command.on;
+    if (mode === 'latest' && device) {
+      // HA sends the brightness first and "on" right after it. If a brightness or colour that switches the light on
+      // is still waiting or under way, the "on" is not needed (saves a slow round trip, no waiting involved).
+      if (lightOn && this.opts.expectations?.isPending(device.id, 'status_ex', true)) {
+        log.debug(`Skipping "on" of ${t.safeId}: a brightness or colour command switches it on already`);
+        return;
+      }
+      // "off" makes waiting slider values of this device obsolete (they would switch the light on again afterwards).
+      if (parsed.command.kind === 'power' && !parsed.command.on) this.dropWaitingSliders(t.safeId);
+    }
     const expected = expectedBy(device, parsed.command);
     this.opts.expectations?.expect(expected);
     this.opts.onAccepted?.();
     const key = `${t.safeId}:${t.name}`;
-    // A light that is switched on together with brightness or colour is switched on by those commands already.
-    // Dropping the extra "on" saves a slow round trip to the panel (about a second each).
+    if (mode === 'latest' && (DEBOUNCED.has(t.name) || t.name === 'power')) {
+      await this.coalesce(key, { device, command: parsed.command, topic, expected });
+      return;
+    }
+    // debounce mode (behaviour up to 0.4.0): a light that is switched on together with brightness or colour is
+    // switched on by those commands already, so a waiting "on" is dropped.
     if (t.name !== 'power' && LIGHT_VALUE.has(t.name)) {
       clearTimeout(this.timers.get(`${t.safeId}:power`));
       this.timers.delete(`${t.safeId}:power`);
-    }
-    const lightOn = t.name === 'power' && parsed.control === 'light' && parsed.command.kind === 'power' && parsed.command.on;
-    const mode = this.opts.mode ?? 'latest';
-    if (mode === 'latest' && DEBOUNCED.has(t.name)) {
-      await this.coalesce(key, { device, command: parsed.command, topic, expected });
-      return;
     }
     if ((DEBOUNCED.has(t.name) || lightOn) && this.opts.delayMs > 0) {
       clearTimeout(this.timers.get(key));
@@ -108,6 +118,17 @@ export class CommandHandler {
     this.pending.clear();
   }
 
+  /** Forget slider values of a device that are still waiting; they are overtaken by a switch-off. */
+  private dropWaitingSliders(safeDeviceId: string): void {
+    for (const name of LIGHT_VALUE) {
+      const key = `${safeDeviceId}:${name}`;
+      const job = this.pending.get(key);
+      if (!job) continue;
+      this.pending.delete(key);
+      this.opts.expectations?.cancel(job.expected);
+    }
+  }
+
   /** Send at once; while this command is under way keep only the newest value and send it right afterwards. */
   private async coalesce(key: string, job: Job): Promise<void> {
     if (this.running.has(key)) {
@@ -118,10 +139,17 @@ export class CommandHandler {
     this.running.add(key);
     try {
       let next: Job | undefined = job;
+      let last: Job | undefined;
       while (next) {
         await this.send(next.device, next.command, next.topic, next.expected);
+        last = next;
         next = this.pending.get(key);
         this.pending.delete(key);
+        if (next && JSON.stringify(next.command) === JSON.stringify(last.command)) {
+          // the waiting value is the one that was just sent (for example on, off, on): nothing left to do
+          this.opts.expectations?.release(next.expected);
+          next = undefined;
+        }
       }
     } finally {
       this.running.delete(key);
