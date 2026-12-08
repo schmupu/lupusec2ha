@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { LupusecClient, normalizeDevice, normalizePanel, planCommand, type Snapshot } from '@lupusec2ha/core';
 import { CommandHandler } from '../src/commands.js';
+import { Expectations } from '../src/expectations.js';
 import { buildDiscovery, buildState, cmdTopic, parseCmdTopic } from '../src/discovery.js';
 import { panelAsDevice, panelSpecs, specsFor, type Control } from '../src/mapping.js';
 import { startFakePanel, type FakePanel } from '../../core/test/fakepanel.js';
@@ -180,7 +181,7 @@ describe('CommandHandler', () => {
     client = new LupusecClient({ host: '127.0.0.1', port: panel.port, username: 'a', password: 'b' });
     const snap: Snapshot = { panel: normalizePanel(f.panelCond), devices: new Map([plug, dimmer, thermo, nuki].map(d => [d.id, d])), timestamp: 0 };
     let after = 0;
-    const handler = new CommandHandler(client, topics, () => snap, { controls: new Set(controls), delayMs: 30, mode, afterCommand: () => after++ });
+    const handler = new CommandHandler(client, topics, () => snap, { controls: new Set(controls), delayMs: 30, mode, expectations: new Expectations(), afterCommand: () => after++ });
     return { handler, posts: () => panel.requests.filter(r => r.method === 'POST'), after: () => after };
   };
 
@@ -210,16 +211,53 @@ describe('CommandHandler', () => {
     expect(levels).toEqual(['10', '30']);
   });
 
-  it('drops the extra "on" when a light is switched on together with a brightness', async () => {
+  const lv = (p: { body: string }): string | undefined => /level=(\d+)/.exec(p.body)?.[1];
+
+  it('drops the extra "on" that HA sends right after a brightness', async () => {
     const { handler, posts } = await setup();
-    await handler.handle('lupusec2ha/lupusec/ZS_d1/cmd/power', 'ON');
-    await handler.handle('lupusec2ha/lupusec/ZS_d1/cmd/brightness', '40');
-    await new Promise(r => setTimeout(r, 150));
+    await Promise.all([
+      handler.handle('lupusec2ha/lupusec/ZS_d1/cmd/brightness', '40'),
+      handler.handle('lupusec2ha/lupusec/ZS_d1/cmd/power', 'ON'),
+    ]);
+    await new Promise(r => setTimeout(r, 100));
     expect(posts().map(r => r.path)).toEqual(['/action/deviceSwitchDimmerPost']);
-    // a plain "on" is still sent
+  });
+
+  it('sends a plain "on" at once, without waiting', async () => {
+    const { handler, posts } = await setup();
+    const t0 = Date.now();
     await handler.handle('lupusec2ha/lupusec/ZS_d1/cmd/power', 'ON');
-    await new Promise(r => setTimeout(r, 150));
-    expect(posts().map(r => r.path)).toEqual(['/action/deviceSwitchDimmerPost', '/action/haExecutePost']);
+    expect(Date.now() - t0).toBeLessThan(25);
+    expect(posts().map(r => r.path)).toEqual(['/action/haExecutePost']);
+  });
+
+  it('"off" drops a waiting brightness', async () => {
+    const { handler, posts } = await setup();
+    await Promise.all([
+      handler.handle('lupusec2ha/lupusec/ZS_d1/cmd/brightness', '10'),
+      handler.handle('lupusec2ha/lupusec/ZS_d1/cmd/brightness', '20'),
+      handler.handle('lupusec2ha/lupusec/ZS_d1/cmd/power', 'OFF'),
+    ]);
+    await new Promise(r => setTimeout(r, 100));
+    const p = posts();
+    expect(p).toHaveLength(2);
+    expect(lv(p[0])).toBe('10');
+    expect(p[1].path).toBe('/action/haExecutePost');
+  });
+
+  it('on, off, on: the first on is sent, the rest collapses', async () => {
+    const { handler, posts } = await setup();
+    await Promise.all(['ON', 'OFF', 'ON'].map(v => handler.handle('lupusec2ha/lupusec/RF_aa11/cmd/power', v)));
+    await new Promise(r => setTimeout(r, 100));
+    expect(posts()).toHaveLength(1);
+    expect(posts()[0].body).toContain('sw%3Don');
+  });
+
+  it('on, off: both are sent', async () => {
+    const { handler, posts } = await setup();
+    await Promise.all(['ON', 'OFF'].map(v => handler.handle('lupusec2ha/lupusec/RF_aa11/cmd/power', v)));
+    await new Promise(r => setTimeout(r, 100));
+    expect(posts().map(r => /sw%3D(\w+)/.exec(r.body)?.[1])).toEqual(['on', 'off']);
   });
 
   it('ignores controls that are not enabled', async () => {
