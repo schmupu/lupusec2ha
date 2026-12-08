@@ -12,7 +12,9 @@ export type Command =
   | { kind: 'setpoint'; celsius: number }
   | { kind: 'thermoMode'; mode: 'off' | 'manual' | 'auto' }
   | { kind: 'lock'; action: 'lock' | 'unlock' | 'open' }
-  | { kind: 'arm'; area: 1 | 2; mode: 0 | 1 | 2 | 3 | 4 };
+  | { kind: 'arm'; area: 1 | 2; mode: 0 | 1 | 2 | 3 | 4 }
+  /** Press a button of an IR appliance; `mode` is the button number of the panel (17..24, 33..40, ...). */
+  | { kind: 'ir'; mode: number };
 
 export interface Action {
   path: string;
@@ -77,6 +79,11 @@ export function planCommand(device: Device | undefined, cmd: Command): Action[] 
       const d = need(device, ['type_nuki'], cmd.kind);
       const action = { unlock: 1, lock: 2, open: 3 }[cmd.action];
       return [{ path: '/action/nukiCmd', form: { id: d.panelId, action } }];
+    }
+    case 'ir': {
+      const d = need(device, ['type_ir_appliance'], cmd.kind);
+      if (!(`mode_${cmd.mode}` in d.values)) throw new Error(`${d.id} has no button ${cmd.mode}`);
+      return [{ path: '/action/deviceDoUPICPost', form: { id: d.panelId, mode: cmd.mode } }];
     }
     case 'arm':
       return [{ path: '/action/panelCondPost', form: { area: cmd.area, mode: cmd.mode } }];

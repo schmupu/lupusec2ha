@@ -153,6 +153,38 @@ export function rekeyDevices(byPanelId: Map<string, Device>, onClash?: (id: stri
   return out;
 }
 
+/**
+ * A universal IR remote holds up to 5 appliances with 8 buttons each. Every appliance becomes a device of its own
+ * (`<remote id>-a<N>`). The buttons are not fixed: every button that has a name in the panel is a value `mode_<n>`
+ * (the number the panel expects when the button is pressed). Appliances without any named button are left out.
+ */
+export function irApplianceDevices(raw: RawRow, remote: Device): Device[] {
+  const out: Device[] = [];
+  for (let a = 1; a <= 5; a++) {
+    const values: Record<string, Scalar | undefined> = {};
+    for (let b = 1; b <= 8; b++) {
+      const n = 16 * a + b;
+      const label = str(raw[`mode_name_${n}`])?.trim();
+      if (label && label !== '-') values[`mode_${n}`] = label;
+    }
+    if (Object.keys(values).length === 0) continue;
+    const name = str(raw[`appliance_${a}`])?.trim() || `Appliance ${a}`;
+    out.push({
+      id: `${remote.id}-a${a}`,
+      panelId: remote.panelId,
+      type: remote.type,
+      typeName: 'IR appliance',
+      family: 'type_ir_appliance',
+      name: `${remote.name} ${name}`,
+      area: remote.area,
+      zone: remote.zone,
+      parentId: remote.id,
+      values,
+    });
+  }
+  return out;
+}
+
 /** Brightness in percent. -1 means unknown; the status text ("{WEB_MSG_DIMMER_ON} 80") is the fallback. */
 function dimLevel(raw: unknown, status: string | undefined): number | undefined {
   const level = toNumber(raw);

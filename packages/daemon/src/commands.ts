@@ -127,6 +127,8 @@ export class CommandHandler {
         return THERMO[p] ? { control: 'climate', command: { kind: 'thermoMode', mode: THERMO[p] } } : undefined;
       case 'lock':
         return LOCK[p.toUpperCase()] ? { control: 'lock', command: { kind: 'lock', action: LOCK[p.toUpperCase()] } } : undefined;
+      case 'ir':
+        return { control: 'remote', command: { kind: 'ir', mode: num() } };
       case 'arm1':
       case 'arm2':
         return ARM_MODES[p.toUpperCase()] !== undefined

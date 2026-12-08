@@ -1,9 +1,9 @@
 import type { Device, Panel, Scalar } from '@lupusec2ha/core';
 
 /** Control categories; `lock` and `alarm` are opt-in because they are security relevant. */
-export type Control = 'switch' | 'light' | 'cover' | 'climate' | 'lock' | 'alarm';
-export const ALL_CONTROLS: Control[] = ['switch', 'light', 'cover', 'climate', 'lock', 'alarm'];
-export const DEFAULT_CONTROLS: Control[] = ['switch', 'light', 'cover', 'climate'];
+export type Control = 'switch' | 'light' | 'cover' | 'climate' | 'lock' | 'alarm' | 'remote';
+export const ALL_CONTROLS: Control[] = ['switch', 'light', 'cover', 'climate', 'lock', 'alarm', 'remote'];
+export const DEFAULT_CONTROLS: Control[] = ['switch', 'light', 'cover', 'climate', 'remote'];
 
 /** Topics handed to entities that accept commands. */
 export interface CmdTopics {
@@ -231,8 +231,21 @@ const FAMILY: Record<string, EntitySpec[]> = {
   ],
 };
 
+/** One button per named button of an IR appliance. Nothing is fixed: a new name in the panel is a new button. */
+function irButtons(device: Device): EntitySpec[] {
+  return Object.entries(device.values)
+    .map(([k, label]) => ({ n: /^mode_(\d+)$/.exec(k)?.[1], label }))
+    .filter((b): b is { n: string; label: string } => b.n !== undefined && typeof b.label === 'string')
+    .sort((a, b) => Number(a.n) - Number(b.n))
+    .map(({ n, label }) => ({
+      key: `mode_${n}`, component: 'button' as const, control: 'remote' as const, name: label, icon: 'mdi:remote', always: true, value: () => undefined,
+      discovery: (t: CmdTopics) => ({ command_topic: t.cmd('ir'), payload_press: n }),
+    }));
+}
+
 /** All entities this device produces right now (entities without a value are omitted). */
 export function specsFor(device: Device, exposeDiagnostics: boolean, controls: ReadonlySet<Control> = new Set()): EntitySpec[] {
+  if (device.family === 'type_ir_appliance') return visible(irButtons(device), device, controls);
   const family = FAMILY[device.family] ?? [];
   const all = exposeDiagnostics ? [...family, ...DIAGNOSTICS] : family;
   return visible(all, device, controls);

@@ -18,6 +18,8 @@ export interface Device {
   name: string;
   area?: number;
   zone?: number;
+  /** Id of the device this one belongs to (the IR remote of an IR appliance). */
+  parentId?: string;
   /** Normalised values. Booleans are real booleans, numbers are numbers. */
   values: Record<string, Scalar | undefined>;
 }
