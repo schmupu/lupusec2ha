@@ -1,0 +1,47 @@
+name: Device test report
+description: Tell us whether a Lupusec device type works with lupusec2ha (works / partly / does not work)
+title: "[Test] <device type>"
+labels: ["device-test"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for testing! The more device types are confirmed, the better. Please remove the passwords from everything you paste.
+  - type: input
+    id: panel
+    attributes:
+      label: Panel model and firmware
+      placeholder: XT2 Plus, firmware 2.x
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device
+      description: Name and type as shown in the Lupusec app or web interface
+      placeholder: Door/window contact (type 4)
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: Result
+      options:
+        - Works completely
+        - Works partly
+        - Does not work
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: What works, what does not
+      description: States shown in Home Assistant and commands you tried (on/off, brightness, colour, lock, ...)
+    validations:
+      required: true
+  - type: textarea
+    id: dump
+    attributes:
+      label: Raw data of the device (optional)
+      description: "Output of `node packages/daemon/dist/main.js dump` for this device (no passwords are part of it)"
+      render: json
