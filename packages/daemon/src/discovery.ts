@@ -71,7 +71,8 @@ export function buildDiscovery(c: TopicConfig, device: Device, specs: EntitySpec
     model: device.typeName,
   };
   if (!isPanel) {
-    dev.serial_number = device.panelId;
+    dev.serial_number = device.id;
+    if (device.panelId !== device.id) dev.hw_version = device.panelId;
     dev.via_device = nodeId(c, PANEL_ID);
   }
   return {
