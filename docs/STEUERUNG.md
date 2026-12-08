@@ -30,7 +30,7 @@ Hue-Farbmodus: Die Zentrale meldet, ob zuletzt Farbe oder Farbtemperatur gesetzt
 
 ## Erwartungswerte (kein Flackern)
 
-Die Zentrale liefert den neuen Wert erst kurz nach dem Befehl, ein bereits laufender Poll kann noch den alten Wert zurückgeben. Damit der Schalter nicht kurz zurücksprint:
+Die Zentrale liefert den neuen Wert erst kurz nach dem Befehl, ein bereits laufender Poll kann noch den alten Wert zurückgeben. Damit der Schalter nicht kurz zurückspringt:
 
 1. Ein Befehl legt die erwarteten Werte fest und veröffentlicht sofort den erwarteten Zustand.
 2. Der erwartete Wert bleibt, bis die Zentrale ihn bestätigt (mit Toleranz bei Farbe und Temperatur) oder die Haltezeit endet (10 s, Nuki 30 s). Danach gilt wieder der Wert der Zentrale.
@@ -42,4 +42,4 @@ Drei Gerätelisten lesen: ca. 210 ms. Ein Dimmer- oder Hue-Befehl: ca. 1,2 s, ei
 
 ## Teststatus
 
-Live bestätigt (XT2 Plus): Funksteckdose, LED Helligkeit/Farbe/Farbtemperatur, Thermostat Solltemperatur, Nuki verriegeln und öffnen. Rolladen: Befehle werden ohne Fehler gesendet. Alarmpanel: nicht live getestet. Bekannt: Power Switch 1/2 und der ungekoppelte Smart Switch liefern keinen verlässlichen Zustand.
+Live bestätigt (XT2 Plus): Funksteckdose, LED Helligkeit/Farbe/Farbtemperatur, Thermostat Solltemperatur. Nuki: Befehle verriegeln und öffnen wurden gesendet, das Ergebnis am Schloss ist nicht von uns bestätigt. Rolladen: Befehle werden ohne Fehler gesendet, die Bewegung ist nicht bestätigt. Alarmpanel: nicht live getestet. Bekannt: Power Switch 1/2 und der ungekoppelte Smart Switch liefern keinen verlässlichen Zustand.
