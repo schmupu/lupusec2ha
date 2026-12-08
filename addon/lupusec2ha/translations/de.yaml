@@ -15,6 +15,9 @@ configuration:
   controls:
     name: Steuerbare Entitäten
     description: Leer bedeutet nur lesen. Mögliche Werte sind switch, light, cover, climate, remote (IR-Tasten), lock, alarm. Schloss und Alarm sind sicherheitsrelevant und nicht für Assist oder den HA-MCP freigeben.
+  exec_mode:
+    name: Übertragung von Reglern
+    description: latest sendet sofort und danach nur den neuesten Wert, debounce wartet die Verzögerung nach dem letzten Wert ab.
   exec_delay_ms:
     name: Verzögerung für Regler (ms)
   nuki_door_links:

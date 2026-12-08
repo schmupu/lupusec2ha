@@ -1,5 +1,5 @@
 name: Lupusec to Home Assistant
-version: "0.4.0"
+version: "0.4.1"
 slug: lupusec2ha
 description: Lupusec alarm systems (XT1 Plus, XT2, XT2 Plus, XT3) as Home Assistant devices via MQTT Discovery
 url: https://github.com/schmupu/lupusec2ha
@@ -25,6 +25,7 @@ options:
     - cover
     - climate
     - remote
+  exec_mode: latest
   exec_delay_ms: 300
   nuki_door_links: ""
   instance: lupusec
@@ -38,6 +39,7 @@ schema:
   poll_interval: int(1,60)
   controls:
     - list(switch|light|cover|climate|lock|alarm|remote)?
+  exec_mode: list(latest|debounce)?
   exec_delay_ms: int(0,5000)
   nuki_door_links: str?
   instance: str

@@ -175,12 +175,12 @@ describe('CommandHandler', () => {
     await panel?.close();
   });
 
-  const setup = async (controls: Control[] = ['switch', 'light', 'cover', 'climate']) => {
+  const setup = async (controls: Control[] = ['switch', 'light', 'cover', 'climate'], mode?: 'latest' | 'debounce') => {
     panel = await startFakePanel();
     client = new LupusecClient({ host: '127.0.0.1', port: panel.port, username: 'a', password: 'b' });
     const snap: Snapshot = { panel: normalizePanel(f.panelCond), devices: new Map([plug, dimmer, thermo, nuki].map(d => [d.id, d])), timestamp: 0 };
     let after = 0;
-    const handler = new CommandHandler(client, topics, () => snap, { controls: new Set(controls), delayMs: 30, afterCommand: () => after++ });
+    const handler = new CommandHandler(client, topics, () => snap, { controls: new Set(controls), delayMs: 30, mode, afterCommand: () => after++ });
     return { handler, posts: () => panel.requests.filter(r => r.method === 'POST'), after: () => after };
   };
 
@@ -193,12 +193,21 @@ describe('CommandHandler', () => {
     expect(after()).toBe(1);
   });
 
-  it('debounces sliders: only the last value is sent', async () => {
-    const { handler, posts } = await setup();
+  it('debounce mode: only the last slider value is sent', async () => {
+    const { handler, posts } = await setup(undefined, 'debounce');
     for (const v of ['10', '20', '30']) await handler.handle('lupusec2ha/lupusec/ZS_d1/cmd/brightness', v);
     await new Promise(r => setTimeout(r, 150));
     expect(posts()).toHaveLength(1);
     expect(posts()[0].body).toContain('level=30');
+  });
+
+  it('latest mode: the first slider value is sent at once, then only the newest one', async () => {
+    const { handler, posts } = await setup();
+    const sends = ['10', '20', '30'].map(v => handler.handle('lupusec2ha/lupusec/ZS_d1/cmd/brightness', v));
+    await Promise.all(sends);
+    await new Promise(r => setTimeout(r, 100));
+    const levels = posts().map(r => /level=(\d+)/.exec(r.body)?.[1]);
+    expect(levels).toEqual(['10', '30']);
   });
 
   it('drops the extra "on" when a light is switched on together with a brightness', async () => {

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1
+
+- Sliders (brightness, colour, colour temperature, setpoint) are sent at once; while a command is under way only the newest value is kept and sent right after it. The pace follows the panel instead of a fixed wait.
+- New option `exec_mode`: set it to `debounce` to get the behaviour of 0.4.0 back.
+- The log shows how long each command took.
+
 ## 0.4.0
 
 - The version shown in the log is correct now.

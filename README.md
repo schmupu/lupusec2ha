@@ -41,6 +41,7 @@ All device types of the ioBroker adapter are supported, but only part of them co
 | `MQTT_USERNAME`, `MQTT_PASSWORD` | broker login | |
 | `MQTT_BASE_TOPIC`, `MQTT_DISCOVERY_PREFIX` | topics | `lupusec2ha`, `homeassistant` |
 | `CONTROLS` | entity types that may send commands: `switch`, `light`, `cover`, `climate`, `lock`, `alarm`, `remote` (IR remote buttons); empty = read only | `switch,light,cover,climate,remote` |
+| `EXEC_MODE` | how sliders (brightness, colour, setpoint) are sent: `latest` sends at once and keeps only the newest value while a command is under way, `debounce` waits `EXEC_DELAY_MS` after the last value | `latest` |
 | `EXEC_DELAY_MS` | wait before sending brightness, colour and setpoint commands (merges quick changes) | `300` |
 | `NUKI_DOOR_LINKS` | optional link Nuki to door contact for the state "open", `NK:xxxx=RF:yyyy,...` | |
 | `INSTANCE`, `EXPOSE_DIAGNOSTICS`, `LOG_LEVEL` | misc | `lupusec`, `true`, `info` |

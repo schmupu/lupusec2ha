@@ -23,7 +23,9 @@ export interface Config {
   exposeDiagnostics: boolean;
   /** Entity types that may send commands. Security relevant ones (lock, alarm) are opt-in. */
   controls: Control[];
-  /** Debounce time for sliders (brightness, colour, setpoint) in ms. */
+  /** How sliders (brightness, colour, setpoint) are sent: `latest` (default) or `debounce`. */
+  execMode: 'latest' | 'debounce';
+  /** Wait before a light is switched on, and the debounce time in `debounce` mode, in ms. */
   execDelayMs: number;
   /** Nuki device id -> door contact device id. */
   nukiDoorLinks: Record<string, string>;
@@ -63,6 +65,7 @@ export function loadConfig(env: Env = process.env): Config {
     instance: env.INSTANCE ?? y.instance ?? 'lupusec',
     exposeDiagnostics: bool(env.EXPOSE_DIAGNOSTICS ?? y.expose_diagnostics, true),
     controls: parseControls(env.CONTROLS ?? y.controls),
+    execMode: (env.EXEC_MODE ?? y.exec_mode ?? 'latest') === 'debounce' ? 'debounce' : 'latest',
     execDelayMs: Number(env.EXEC_DELAY_MS ?? y.exec_delay_ms ?? 300),
     nukiDoorLinks: parseLinks(env.NUKI_DOOR_LINKS) ?? y.nuki?.door_links ?? {},
     logLevel: env.LOG_LEVEL ?? y.log_level ?? 'info',

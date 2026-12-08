@@ -7,7 +7,7 @@ import { cmdSubscription, statusTopic, type TopicConfig } from './discovery.js';
 import { log, setLogLevel } from './log.js';
 import { Publisher } from './publisher.js';
 
-const VERSION = '0.4.0';
+const VERSION = '0.4.1';
 
 async function dump(): Promise<void> {
   const cfg = loadConfig();
@@ -82,7 +82,7 @@ async function run(): Promise<void> {
   const onAccepted = (): void => {
     if (latest) publisher.handle(expectations.apply(latest)).catch(e => log.error('publish failed', e));
   };
-  const handler = new CommandHandler(client, topics, () => latest, { controls, delayMs: cfg.execDelayMs, afterCommand, expectations, onAccepted });
+  const handler = new CommandHandler(client, topics, () => latest, { controls, delayMs: cfg.execDelayMs, mode: cfg.execMode, afterCommand, expectations, onAccepted });
 
   mq.on('connect', () => {
     log.info(`MQTT connected to ${cfg.mqtt.url}`);

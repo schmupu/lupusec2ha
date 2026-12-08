@@ -12,6 +12,7 @@ export interface AddonOptions {
   lupusec_password?: string;
   poll_interval?: number;
   controls?: string[];
+  exec_mode?: string;
   exec_delay_ms?: number;
   nuki_door_links?: string;
   instance?: string;
@@ -44,6 +45,7 @@ export function optionsToEnv(o: AddonOptions, service?: MqttService): Record<str
   set('LUPUSEC_POLL_INTERVAL', o.poll_interval);
   // an empty list means read only, so it is always passed on
   if (o.controls) env.CONTROLS = o.controls.join(',');
+  set('EXEC_MODE', o.exec_mode);
   set('EXEC_DELAY_MS', o.exec_delay_ms);
   set('NUKI_DOOR_LINKS', o.nuki_door_links);
   set('INSTANCE', o.instance);

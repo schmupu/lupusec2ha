@@ -15,10 +15,27 @@ const LIGHT_VALUE = new Set(['brightness', 'color', 'colortemp']);
 
 const DEBOUNCED = new Set(['brightness', 'color', 'colortemp', 'setpoint']);
 
+/**
+ * How commands that change continuously (sliders) are sent.
+ * - `latest`: send at once; while a command is under way only the newest value is kept and sent right after it.
+ *   The pace follows the panel, no fixed time is involved.
+ * - `debounce`: wait `delayMs` after the last value (the behaviour of version 0.4.0 and before).
+ */
+export type ExecMode = 'latest' | 'debounce';
+
+interface Job {
+  device: Device | undefined;
+  command: Command;
+  topic: string;
+  expected: Expected[];
+}
+
 export interface HandlerOptions {
   controls: ReadonlySet<Control>;
-  /** Debounce time for slider-like commands in ms. */
+  /** Wait before a light is switched on (a brightness or colour that follows makes the "on" unnecessary), and the debounce time in `debounce` mode. */
   delayMs: number;
+  /** Default `latest`. */
+  mode?: ExecMode;
   /** Values a command should produce are shown until the panel confirms them. */
   expectations?: Expectations;
   /** Called as soon as a command is accepted, so that the expected state can be published at once. */
@@ -30,6 +47,9 @@ export interface HandlerOptions {
 /** Turns MQTT command messages into panel commands. Knows MQTT topics but nothing about Home Assistant entities. */
 export class CommandHandler {
   private timers = new Map<string, NodeJS.Timeout>();
+  /** Slider commands under way, and the newest value that arrived meanwhile (by device and command). */
+  private running = new Set<string>();
+  private pending = new Map<string, Job>();
 
   constructor(
     private readonly client: LupusecClient,
@@ -69,6 +89,11 @@ export class CommandHandler {
       this.timers.delete(`${t.safeId}:power`);
     }
     const lightOn = t.name === 'power' && parsed.control === 'light' && parsed.command.kind === 'power' && parsed.command.on;
+    const mode = this.opts.mode ?? 'latest';
+    if (mode === 'latest' && DEBOUNCED.has(t.name)) {
+      await this.coalesce(key, { device, command: parsed.command, topic, expected });
+      return;
+    }
     if ((DEBOUNCED.has(t.name) || lightOn) && this.opts.delayMs > 0) {
       clearTimeout(this.timers.get(key));
       this.timers.set(key, setTimeout(() => { this.timers.delete(key); void this.send(device, parsed.command, topic, expected); }, this.opts.delayMs));
@@ -80,12 +105,35 @@ export class CommandHandler {
   stop(): void {
     for (const t of this.timers.values()) clearTimeout(t);
     this.timers.clear();
+    this.pending.clear();
+  }
+
+  /** Send at once; while this command is under way keep only the newest value and send it right afterwards. */
+  private async coalesce(key: string, job: Job): Promise<void> {
+    if (this.running.has(key)) {
+      if (this.pending.has(key)) log.debug(`Replacing a waiting value of ${key}`);
+      this.pending.set(key, job);
+      return;
+    }
+    this.running.add(key);
+    try {
+      let next: Job | undefined = job;
+      while (next) {
+        await this.send(next.device, next.command, next.topic, next.expected);
+        next = this.pending.get(key);
+        this.pending.delete(key);
+      }
+    } finally {
+      this.running.delete(key);
+    }
   }
 
   private async send(device: Device | undefined, command: Command, topic: string, expected: Expected[]): Promise<void> {
+    const started = Date.now();
     try {
       log.info(`Command ${topic}: ${JSON.stringify(command)}`);
       const ok = await runCommand(this.client, device, command);
+      log.info(`Command ${topic} took ${Date.now() - started} ms`);
       if (ok) this.opts.expectations?.release(expected, command.kind === 'lock' ? 30_000 : undefined);
       else {
         log.warn(`The device did not confirm the command ${topic}`);
