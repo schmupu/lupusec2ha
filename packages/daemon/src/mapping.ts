@@ -87,9 +87,11 @@ const DIMMER: EntitySpec = { key: 'light', component: 'light', control: 'light',
 
 const HUE: EntitySpec = {
   key: 'light', component: 'light', control: 'light', name: '', value: val('status_ex'),
-  extra: { level: val('level'), hue: val('hue'), sat: val('sat'), ctempk: val('ctempk') },
+  extra: { level: val('level'), hue: val('hue'), sat: val('sat'), ctempk: val('ctempk'), cmode: d => (d.values.hue_cmode === 2 ? 'color_temp' : 'hs') },
   discovery: t => ({
     ...brightness(t),
+    color_mode_state_topic: t.state,
+    color_mode_value_template: '{{ value_json.cmode | default("hs") }}',
     hs_command_topic: t.cmd('color'),
     hs_state_topic: t.state,
     hs_value_template: '{{ value_json.hue | default(0) }},{{ value_json.sat | default(0) }}',

@@ -72,6 +72,9 @@ export function normalizeDevice(raw: RawRow): Device | undefined {
       if (hue !== undefined) v.hue = hueToDegree(hue);
       const sat = toNumber(raw.sat);
       if (sat !== undefined) v.sat = satToPercent(sat);
+      // ZCL colour mode: 0 = hue/saturation, 2 = colour temperature
+      const cmode = toNumber(raw.hue_cmode);
+      if (cmode !== undefined) v.hue_cmode = cmode;
       const ctemp = toNumber(raw.ctemp);
       if (ctemp !== undefined) {
         v.ctemp = ctemp;
