@@ -14,7 +14,7 @@ configuration:
     name: Abfrageintervall (Sekunden)
   controls:
     name: Steuerbare Entitäten
-    description: Leer bedeutet nur lesen. Mögliche Werte: switch, light, cover, climate, remote (IR-Tasten), lock, alarm. Schloss und Alarm sind sicherheitsrelevant und nicht für Assist oder den HA-MCP freigeben.
+    description: Leer bedeutet nur lesen. Mögliche Werte sind switch, light, cover, climate, remote (IR-Tasten), lock, alarm. Schloss und Alarm sind sicherheitsrelevant und nicht für Assist oder den HA-MCP freigeben.
   exec_delay_ms:
     name: Verzögerung für Regler (ms)
   nuki_door_links:
