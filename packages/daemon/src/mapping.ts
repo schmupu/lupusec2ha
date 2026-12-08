@@ -1,5 +1,17 @@
 import type { Device, Panel, Scalar } from '@lupusec2ha/core';
 
+/** Control categories; `lock` and `alarm` are opt-in because they are security relevant. */
+export type Control = 'switch' | 'light' | 'cover' | 'climate' | 'lock' | 'alarm';
+export const ALL_CONTROLS: Control[] = ['switch', 'light', 'cover', 'climate', 'lock', 'alarm'];
+export const DEFAULT_CONTROLS: Control[] = ['switch', 'light', 'cover', 'climate'];
+
+/** Topics handed to entities that accept commands. */
+export interface CmdTopics {
+  /** Command topic for a named command. */
+  cmd: (name: string) => string;
+  state: string;
+}
+
 /**
  * Declarative entity mapping: which Home Assistant entities a Lupusec device produces.
  * Technical raw values (type, zone, area, status, logmsg, ...) are intentionally not exposed.
@@ -7,8 +19,19 @@ import type { Device, Panel, Scalar } from '@lupusec2ha/core';
 export interface EntitySpec {
   /** Unique within the device; also the key in the JSON state payload. */
   key: string;
-  component: 'binary_sensor' | 'sensor';
+  component: 'binary_sensor' | 'sensor' | 'switch' | 'light' | 'cover' | 'climate' | 'lock' | 'alarm_control_panel';
+  /** Empty string: the entity takes the name of the device. */
   name: string;
+  /** Entity accepts commands; only present when this control is enabled. */
+  control?: Control;
+  /** Read-only entity that is superseded (hidden) when this control is enabled. */
+  hiddenBy?: Control;
+  /** Present even if `value` is undefined (e.g. a shutter whose position is unknown). */
+  always?: boolean;
+  /** Further keys for the state payload (used by lights and thermostats). */
+  extra?: Record<string, (d: Device) => Scalar | undefined>;
+  /** Component specific discovery fields; an `undefined` value removes a default field. */
+  discovery?: (t: CmdTopics) => Record<string, unknown>;
   deviceClass?: string;
   unit?: string;
   stateClass?: 'measurement' | 'total_increasing' | 'total';
@@ -44,6 +67,82 @@ const temperature = (key = 'temperature', name = 'Temperature', source = 'actual
 
 const NUKI_STATES: Record<number, string> = { 0: 'open', 1: 'locked', 3: 'unlocked' };
 
+const NUKI_CONTROL_STATES: Record<number, string> = { 0: 'OPEN', 1: 'LOCKED', 3: 'UNLOCKED' };
+
+const RELAY: EntitySpec = {
+  key: 'relay', component: 'switch', control: 'switch', name: '', deviceClass: 'outlet', value: val('status_ex'),
+  discovery: t => ({ command_topic: t.cmd('power') }),
+};
+const RELAY_STATE: EntitySpec = { key: 'switch', component: 'binary_sensor', name: 'State', deviceClass: 'power', hiddenBy: 'switch', value: val('status_ex') };
+
+const brightness = (t: CmdTopics): Record<string, unknown> => ({
+  command_topic: t.cmd('power'),
+  brightness_command_topic: t.cmd('brightness'),
+  brightness_scale: 100,
+  brightness_state_topic: t.state,
+  brightness_value_template: '{{ value_json.level | default(0) }}',
+});
+
+const DIMMER: EntitySpec = { key: 'light', component: 'light', control: 'light', name: '', value: val('status_ex'), extra: { level: val('level') }, discovery: brightness };
+
+const HUE: EntitySpec = {
+  key: 'light', component: 'light', control: 'light', name: '', value: val('status_ex'),
+  extra: { level: val('level'), hue: val('hue'), sat: val('sat'), ctempk: val('ctempk') },
+  discovery: t => ({
+    ...brightness(t),
+    hs_command_topic: t.cmd('color'),
+    hs_state_topic: t.state,
+    hs_value_template: '{{ value_json.hue | default(0) }},{{ value_json.sat | default(0) }}',
+    color_temp_kelvin: true,
+    color_temp_command_topic: t.cmd('colortemp'),
+    color_temp_state_topic: t.state,
+    color_temp_value_template: '{{ value_json.ctempk | default(4000) }}',
+    min_kelvin: 2200,
+    max_kelvin: 6500,
+  }),
+};
+
+// The shutter relay reports no usable open/closed state, so the cover works with assumed state.
+const COVER: EntitySpec = {
+  key: 'cover', component: 'cover', control: 'cover', name: '', deviceClass: 'shutter', always: true, value: () => undefined,
+  discovery: t => ({ command_topic: t.cmd('shutter'), payload_open: 'OPEN', payload_close: 'CLOSE', payload_stop: 'STOP', optimistic: true }),
+};
+
+const hvacMode = (d: Device): string | undefined =>
+  d.values.off === true ? 'off' : typeof d.values.mode === 'number' ? (d.values.mode === 1 ? 'auto' : 'heat') : undefined;
+
+const CLIMATE: EntitySpec = {
+  key: 'climate', component: 'climate', control: 'climate', name: '', value: hvacMode,
+  extra: {
+    target: val('set_temperature'),
+    current: val('actual_temperature'),
+    action: d => (d.values.off === true ? 'off' : typeof d.values.valve === 'number' && d.values.valve > 0 ? 'heating' : 'idle'),
+  },
+  discovery: t => ({
+    modes: ['off', 'heat', 'auto'],
+    mode_command_topic: t.cmd('thermomode'),
+    mode_state_topic: t.state,
+    mode_state_template: '{{ value_json.climate }}',
+    temperature_command_topic: t.cmd('setpoint'),
+    temperature_state_topic: t.state,
+    temperature_state_template: '{{ value_json.target | default(none) }}',
+    current_temperature_topic: t.state,
+    current_temperature_template: '{{ value_json.current | default(none) }}',
+    action_topic: t.state,
+    action_template: '{{ value_json.action }}',
+    min_temp: 4.5,
+    max_temp: 30,
+    temp_step: 0.5,
+    temperature_unit: 'C',
+  }),
+};
+
+const LOCK: EntitySpec = {
+  key: 'door_lock', component: 'lock', control: 'lock', name: '', icon: 'mdi:door-closed-lock',
+  value: d => (typeof d.values.nuki_state === 'number' ? NUKI_CONTROL_STATES[d.values.nuki_state] : undefined),
+  discovery: t => ({ command_topic: t.cmd('lock'), payload_lock: 'LOCK', payload_unlock: 'UNLOCK', payload_open: 'OPEN' }),
+};
+
 const FAMILY: Record<string, EntitySpec[]> = {
   type_contact: [
     { key: 'contact', component: 'binary_sensor', name: 'Contact', deviceClass: 'opening', value: val('status_ex') },
@@ -77,11 +176,11 @@ const FAMILY: Record<string, EntitySpec[]> = {
     temperature(),
     { key: 'humidity', component: 'sensor', name: 'Humidity', deviceClass: 'humidity', unit: '%', stateClass: 'measurement', value: val('actual_humidity') },
   ],
-  // Read-only for now; becomes switch/light/cover/climate/lock together with command handling (M2).
-  type_switch: [{ key: 'switch', component: 'binary_sensor', name: 'State', deviceClass: 'power', value: val('status_ex') }],
-  type_pswitch: [{ key: 'switch', component: 'binary_sensor', name: 'State', deviceClass: 'power', value: val('status_ex') }],
+  type_switch: [RELAY, RELAY_STATE],
+  type_pswitch: [RELAY, RELAY_STATE],
   type_switch_power: [
-    { key: 'switch', component: 'binary_sensor', name: 'State', deviceClass: 'power', value: val('status_ex') },
+    RELAY,
+    RELAY_STATE,
     { key: 'power', component: 'sensor', name: 'Power', deviceClass: 'power', unit: 'W', stateClass: 'measurement', value: val('power') },
     { key: 'energy', component: 'sensor', name: 'Energy', deviceClass: 'energy', unit: 'kWh', stateClass: 'total_increasing', value: val('powertotal') },
   ],
@@ -90,15 +189,21 @@ const FAMILY: Record<string, EntitySpec[]> = {
     { key: 'energy', component: 'sensor', name: 'Energy', deviceClass: 'energy', unit: 'kWh', stateClass: 'total_increasing', value: val('powertotal') },
   ],
   type_dimmer: [
-    { key: 'switch', component: 'binary_sensor', name: 'State', deviceClass: 'power', value: val('status_ex') },
-    { key: 'level', component: 'sensor', name: 'Brightness', unit: '%', icon: 'mdi:brightness-6', stateClass: 'measurement', value: val('level') },
+    DIMMER,
+    { key: 'switch', component: 'binary_sensor', name: 'State', deviceClass: 'power', hiddenBy: 'light', value: val('status_ex') },
+    { key: 'level', component: 'sensor', name: 'Brightness', unit: '%', icon: 'mdi:brightness-6', stateClass: 'measurement', hiddenBy: 'light', value: val('level') },
   ],
   type_hue: [
-    { key: 'switch', component: 'binary_sensor', name: 'State', deviceClass: 'power', value: val('status_ex') },
-    { key: 'level', component: 'sensor', name: 'Brightness', unit: '%', icon: 'mdi:brightness-6', stateClass: 'measurement', value: val('level') },
+    HUE,
+    { key: 'switch', component: 'binary_sensor', name: 'State', deviceClass: 'power', hiddenBy: 'light', value: val('status_ex') },
+    { key: 'level', component: 'sensor', name: 'Brightness', unit: '%', icon: 'mdi:brightness-6', stateClass: 'measurement', hiddenBy: 'light', value: val('level') },
   ],
-  type_shutter: [{ key: 'level', component: 'sensor', name: 'Position', unit: '%', icon: 'mdi:window-shutter', stateClass: 'measurement', value: val('level') }],
+  type_shutter: [
+    COVER,
+    { key: 'level', component: 'sensor', name: 'Position', unit: '%', icon: 'mdi:window-shutter', stateClass: 'measurement', value: val('level') },
+  ],
   type_thermostat: [
+    CLIMATE,
     temperature(),
     { key: 'setpoint', component: 'sensor', name: 'Target temperature', deviceClass: 'temperature', unit: '°C', stateClass: 'measurement', value: val('set_temperature') },
     { key: 'valve', component: 'sensor', name: 'Valve position', unit: '%', icon: 'mdi:valve', stateClass: 'measurement', value: val('valve') },
@@ -108,8 +213,9 @@ const FAMILY: Record<string, EntitySpec[]> = {
     },
   ],
   type_nuki: [
+    LOCK,
     {
-      key: 'lock', component: 'sensor', name: 'Lock state', deviceClass: 'enum', icon: 'mdi:door-closed-lock',
+      key: 'lock', component: 'sensor', name: 'Lock state', deviceClass: 'enum', icon: 'mdi:door-closed-lock', hiddenBy: 'lock',
       options: ['open', 'locked', 'unlocked'],
       value: d => (typeof d.values.nuki_state === 'number' ? NUKI_STATES[d.values.nuki_state] : undefined),
     },
@@ -117,10 +223,19 @@ const FAMILY: Record<string, EntitySpec[]> = {
 };
 
 /** All entities this device produces right now (entities without a value are omitted). */
-export function specsFor(device: Device, exposeDiagnostics: boolean): EntitySpec[] {
+export function specsFor(device: Device, exposeDiagnostics: boolean, controls: ReadonlySet<Control> = new Set()): EntitySpec[] {
   const family = FAMILY[device.family] ?? [];
   const all = exposeDiagnostics ? [...family, ...DIAGNOSTICS] : family;
-  return all.filter(s => s.value(device) !== undefined);
+  return visible(all, device, controls);
+}
+
+function visible(specs: EntitySpec[], device: Device, controls: ReadonlySet<Control>): EntitySpec[] {
+  return specs.filter(
+    s =>
+      (!s.control || controls.has(s.control)) &&
+      (!s.hiddenBy || !controls.has(s.hiddenBy)) &&
+      (s.always || s.value(device) !== undefined),
+  );
 }
 
 // ---- Control panel ------------------------------------------------------------------------
@@ -131,7 +246,26 @@ const mode = (area: 1 | 2) => (d: Device): Scalar | undefined => {
   return typeof m === 'number' ? MODES[m] : undefined;
 };
 
+/** Home Assistant alarm panel state for one area. */
+const armState = (area: 1 | 2) => (d: Device): Scalar | undefined => {
+  if (d.values[`alarm${area}`] === true) return 'triggered';
+  const m = d.values[`mode${area}`];
+  return typeof m === 'number' ? ['disarmed', 'armed_away', 'armed_home', 'armed_night', 'armed_custom_bypass'][m] : undefined;
+};
+
+const arm = (area: 1 | 2): EntitySpec => ({
+  key: `arm${area}`, component: 'alarm_control_panel', control: 'alarm', name: `Area ${area}`, value: armState(area),
+  discovery: t => ({
+    command_topic: t.cmd(`arm${area}`),
+    code_arm_required: false,
+    code_disarm_required: false,
+    supported_features: ['arm_away', 'arm_home', 'arm_night', 'arm_custom_bypass'],
+  }),
+});
+
 const PANEL: EntitySpec[] = [
+  arm(1),
+  arm(2),
   { key: 'mode1', component: 'sensor', name: 'Area 1 mode', deviceClass: 'enum', icon: 'mdi:shield-home', options: MODES, value: mode(1) },
   { key: 'mode2', component: 'sensor', name: 'Area 2 mode', deviceClass: 'enum', icon: 'mdi:shield-home', options: MODES, value: mode(2) },
   { key: 'alarm1', component: 'binary_sensor', name: 'Alarm area 1', deviceClass: 'safety', value: val('alarm1') },
@@ -167,6 +301,6 @@ export function panelAsDevice(p: Panel): Device {
   return { id: PANEL_ID, type: -1, typeName: 'Control panel', family: 'panel', name: 'Lupusec panel', values: v };
 }
 
-export function panelSpecs(device: Device, exposeDiagnostics: boolean): EntitySpec[] {
-  return PANEL.filter(s => (exposeDiagnostics || !s.category) && s.value(device) !== undefined);
+export function panelSpecs(device: Device, exposeDiagnostics: boolean, controls: ReadonlySet<Control> = new Set()): EntitySpec[] {
+  return visible(PANEL.filter(s => exposeDiagnostics || !s.category), device, controls);
 }

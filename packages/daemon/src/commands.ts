@@ -1,0 +1,116 @@
+import { runCommand, type Command, type Device, type LupusecClient, type Snapshot } from '@lupusec2ha/core';
+import { parseCmdTopic, safeId, type TopicConfig } from './discovery.js';
+import { log } from './log.js';
+import type { Control } from './mapping.js';
+
+const ARM_MODES: Record<string, 0 | 1 | 2 | 3 | 4> = { DISARM: 0, ARM_AWAY: 1, ARM_HOME: 2, ARM_NIGHT: 3, ARM_CUSTOM_BYPASS: 4 };
+const SHUTTER: Record<string, 'up' | 'down' | 'stop'> = { OPEN: 'up', CLOSE: 'down', STOP: 'stop' };
+const LOCK: Record<string, 'lock' | 'unlock' | 'open'> = { LOCK: 'lock', UNLOCK: 'unlock', OPEN: 'open' };
+const THERMO: Record<string, 'off' | 'manual' | 'auto'> = { off: 'off', heat: 'manual', auto: 'auto' };
+
+/** Commands that change continuously (sliders) are sent only after the value has settled. */
+const DEBOUNCED = new Set(['brightness', 'color', 'colortemp', 'setpoint']);
+
+export interface HandlerOptions {
+  controls: ReadonlySet<Control>;
+  /** Debounce time for slider-like commands in ms. */
+  delayMs: number;
+  /** Called after a command was sent, to read back the new state. */
+  afterCommand: () => void;
+}
+
+/** Turns MQTT command messages into panel commands. Knows MQTT topics but nothing about Home Assistant entities. */
+export class CommandHandler {
+  private timers = new Map<string, NodeJS.Timeout>();
+
+  constructor(
+    private readonly client: LupusecClient,
+    private readonly topics: TopicConfig,
+    private readonly snapshot: () => Snapshot | undefined,
+    private readonly opts: HandlerOptions,
+  ) {}
+
+  /** Handle one message; resolves when the command was sent (or dropped). */
+  async handle(topic: string, payload: string): Promise<void> {
+    const t = parseCmdTopic(this.topics, topic);
+    if (!t) return;
+    const device = [...(this.snapshot()?.devices.values() ?? [])].find(d => safeId(d.id) === t.safeId);
+    let parsed: { command: Command; control: Control } | undefined;
+    try {
+      parsed = this.parse(t.name, payload.trim(), device);
+    } catch (e) {
+      log.warn(`Ignoring command ${topic}: ${(e as Error).message}`);
+      return;
+    }
+    if (!parsed) {
+      log.warn(`Ignoring unknown command ${topic} = "${payload}"`);
+      return;
+    }
+    if (!this.opts.controls.has(parsed.control)) {
+      log.warn(`Control "${parsed.control}" is not enabled, ignoring ${topic}`);
+      return;
+    }
+    if (DEBOUNCED.has(t.name) && this.opts.delayMs > 0) {
+      const key = `${t.safeId}:${t.name}`;
+      clearTimeout(this.timers.get(key));
+      this.timers.set(key, setTimeout(() => void this.send(device, parsed.command, topic), this.opts.delayMs));
+      return;
+    }
+    await this.send(device, parsed.command, topic);
+  }
+
+  stop(): void {
+    for (const t of this.timers.values()) clearTimeout(t);
+    this.timers.clear();
+  }
+
+  private async send(device: Device | undefined, command: Command, topic: string): Promise<void> {
+    try {
+      log.info(`Command ${topic}: ${JSON.stringify(command)}`);
+      const ok = await runCommand(this.client, device, command);
+      if (!ok) log.warn(`The device did not confirm the command ${topic}`);
+    } catch (e) {
+      log.error(`Command ${topic} failed`, (e as Error).message);
+    } finally {
+      this.opts.afterCommand();
+    }
+  }
+
+  private parse(name: string, p: string, device: Device | undefined): { command: Command; control: Control } | undefined {
+    const num = (): number => {
+      const n = Number(p);
+      if (p === '' || Number.isNaN(n)) throw new Error(`"${p}" is not a number`);
+      return n;
+    };
+    switch (name) {
+      case 'power': {
+        const control: Control = device?.family === 'type_dimmer' || device?.family === 'type_hue' ? 'light' : 'switch';
+        return { control, command: { kind: 'power', on: p.toUpperCase() === 'ON' } };
+      }
+      case 'brightness':
+        return { control: 'light', command: { kind: 'brightness', percent: num() } };
+      case 'color': {
+        const [h, s] = p.split(',').map(Number);
+        if (h === undefined || s === undefined || Number.isNaN(h) || Number.isNaN(s)) throw new Error(`"${p}" is not "hue,saturation"`);
+        return { control: 'light', command: { kind: 'color', hue: h, sat: s } };
+      }
+      case 'colortemp':
+        return { control: 'light', command: { kind: 'colorTemp', kelvin: num() } };
+      case 'shutter':
+        return SHUTTER[p.toUpperCase()] ? { control: 'cover', command: { kind: 'shutter', action: SHUTTER[p.toUpperCase()] } } : undefined;
+      case 'setpoint':
+        return { control: 'climate', command: { kind: 'setpoint', celsius: num() } };
+      case 'thermomode':
+        return THERMO[p] ? { control: 'climate', command: { kind: 'thermoMode', mode: THERMO[p] } } : undefined;
+      case 'lock':
+        return LOCK[p.toUpperCase()] ? { control: 'lock', command: { kind: 'lock', action: LOCK[p.toUpperCase()] } } : undefined;
+      case 'arm1':
+      case 'arm2':
+        return ARM_MODES[p.toUpperCase()] !== undefined
+          ? { control: 'alarm', command: { kind: 'arm', area: name === 'arm1' ? 1 : 2, mode: ARM_MODES[p.toUpperCase()] } }
+          : undefined;
+      default:
+        return undefined;
+    }
+  }
+}
