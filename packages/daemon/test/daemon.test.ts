@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
 import { LupusecClient, Poller, normalizeDevice, type Snapshot } from '@lupusec2ha/core';
 import { loadConfig } from '../src/config.js';
 import { buildDiscovery, buildState, configTopic, safeId, statusTopic, stateTopic } from '../src/discovery.js';
@@ -194,6 +197,35 @@ describe('config', () => {
   });
   it('reports missing required settings', () => {
     expect(() => loadConfig({})).toThrow(/LUPUSEC_HOST[\s\S]*LUPUSEC_PASSWORD/);
+  });
+  it('reads the alarm code and warns when YAML turned it into a number', () => {
+    expect(loadConfig({ ...base, ALARM_CODE: ' 0123 ' }).alarmCode).toBe('0123');
+    expect(loadConfig(base).alarmCode).toBe('');
+    const dir = mkdtempSync(join(tmpdir(), 'l2h-'));
+    const file = join(dir, 'config.yaml');
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      writeFileSync(file, 'alarm_code: 0123\n');
+      expect(loadConfig({ ...base, CONFIG_FILE: file }).alarmCode).toBe('123');
+      expect(String(err.mock.calls[0]?.[0])).toContain('leading zeros');
+      writeFileSync(file, 'alarm_code: "0123"\n');
+      expect(loadConfig({ ...base, CONFIG_FILE: file }).alarmCode).toBe('0123');
+    } finally {
+      err.mockRestore();
+    }
+  });
+  it('does not put the offending line of a broken YAML file into the error', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'l2h-'));
+    const file = join(dir, 'config.yaml');
+    writeFileSync(file, 'lupusec:\n  password: [secret-value\n');
+    let message = '';
+    try {
+      loadConfig({ CONFIG_FILE: file });
+    } catch (e) {
+      message = (e as Error).message;
+    }
+    expect(message).not.toBe('');
+    expect(message).not.toContain('secret-value');
   });
   it('rejects unsafe instance names', () => {
     expect(() => loadConfig({ ...base, INSTANCE: 'a/b' })).toThrow(/instance/);

@@ -1,5 +1,6 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { parse as parseYaml } from 'yaml';
+import { log } from './log.js';
 import { ALL_CONTROLS, DEFAULT_CONTROLS, type Control } from './mapping.js';
 
 export interface Config {
@@ -39,7 +40,7 @@ type Env = Record<string, string | undefined>;
 /** Load configuration from an optional YAML file and environment variables (env wins). */
 export function loadConfig(env: Env = process.env): Config {
   const file = env.CONFIG_FILE ?? (existsSync('/config/config.yaml') ? '/config/config.yaml' : undefined);
-  const y: any = file ? parseYaml(readFileSync(file, 'utf8')) ?? {} : {};
+  const y: any = file ? parseYaml(readFileSync(file, 'utf8'), { prettyErrors: false }) ?? {} : {};
   const l = y.lupusec ?? {};
   const m = y.mqtt ?? {};
 
@@ -70,7 +71,7 @@ export function loadConfig(env: Env = process.env): Config {
     execMode: (env.EXEC_MODE ?? y.exec_mode ?? 'latest') === 'debounce' ? 'debounce' : 'latest',
     execDelayMs: Number(env.EXEC_DELAY_MS ?? y.exec_delay_ms ?? 300),
     nukiDoorLinks: parseLinks(env.NUKI_DOOR_LINKS) ?? y.nuki?.door_links ?? {},
-    alarmCode: String(env.ALARM_CODE ?? y.alarm_code ?? '').trim(),
+    alarmCode: alarmCodeOf(env.ALARM_CODE ?? y.alarm_code),
     logLevel: env.LOG_LEVEL ?? y.log_level ?? 'info',
   };
   validate(config);
@@ -110,4 +111,10 @@ function validate(c: Config): void {
   if (!(c.lupusec.pollInterval >= 1)) problems.push('poll interval must be >= 1 second');
   if (!/^[a-zA-Z0-9_-]+$/.test(c.instance)) problems.push('instance may only contain letters, digits, _ and -');
   if (problems.length) throw new Error(`Invalid configuration:\n - ${problems.join('\n - ')}`);
+}
+
+/** A YAML number loses its leading zeros (`0123` is 123), so the code has to be written as a string. */
+function alarmCodeOf(value: unknown): string {
+  if (typeof value === 'number') log.warn('alarm_code is a number in the YAML file: leading zeros are lost, put the code in quotes');
+  return String(value ?? '').trim();
 }

@@ -28,6 +28,7 @@ jobs:
       - run: npx vitest run
   image:
     needs: test
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

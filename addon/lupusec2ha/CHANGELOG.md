@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.6
+
+- Alarm code: commands for the alarm panel are never written to the log, so a wrong or unknown payload cannot leak the code. A missing code no longer counts as a wrong guess. After five wrong codes disarming is blocked for five minutes (it was a sliding minute), and a right code resets the counter. Only strings and numbers are accepted as code.
+- After a command the read-back no longer joins a read that is already under way (it may be older than the command): one more read follows it, so Home Assistant sees the new state sooner.
+- `alarm_code` as a number in the YAML file (leading zeros lost) is reported in the log. A broken YAML file no longer prints the offending line (it can contain a password).
+- The thermostat mode ignores payloads such as `constructor`.
+- The image workflow runs only for tags (a manual run on a branch no longer publishes `latest`).
+- Documentation: the code travels in plain text over MQTT (use ACLs for reading and writing, TLS for a remote broker), prefer six or more characters, the code protects only disarming.
+
 ## 0.4.5
 
 - New option `alarm_code`: with a code Home Assistant asks for it when disarming, the daemon checks it (five wrong codes block disarming for a minute). Empty means no code, as before.

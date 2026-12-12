@@ -31,7 +31,7 @@ lupusec2ha/
 
 ## 3. Lupusec-Protokoll (aus dem Adapter)
 
-- HTTP(S)-Webinterface der Zentrale, Basic Auth, Token über `/action/tokenGet`, wird jede Minute erneuert.
+- HTTP(S)-Webinterface der Zentrale, Basic Auth, Token über `/action/tokenGet`, wird jede Minute erneuert und nach 401/403 einmal neu geholt.
 - **Nur eine gleichzeitige Verbindung** (Adapter nutzt `maxSockets: 1`). Parallelbetrieb mit ioBroker ist nur kurz möglich.
 - Kein Push, nur Polling.
 - Lesen: `panelCondGet` (Zentrale, Bereiche 1/2), `deviceListGet`, `deviceListPSSGet`, `deviceListUPICGet`; pro Gerät `deviceEditGet`/`...ThermoGet`/`...ShutterGet`/`...MeterGet` (Konfig und Laufzeitdaten für Typen 4, 7, 17, 37, 50, 54, 76, 79, 81 …); `logsGet`.

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LupusecClient, normalizeDevice, normalizePanel, planCommand, type Snapshot } from '@lupusec2ha/core';
 import { CommandHandler, type HandlerOptions } from '../src/commands.js';
 import { redactUrl } from '../src/log.js';
@@ -298,11 +298,62 @@ describe('CommandHandler', () => {
       expect(posts()[1].body).toContain('mode=0');
     });
 
-    it('blocks disarming for a minute after five wrong codes', async () => {
+    it('blocks disarming for five minutes after five wrong codes', async () => {
       const { handler, posts } = await setup(['alarm'], undefined, { alarmCode: '1234' });
-      for (let i = 0; i < 5; i++) await handler.handle(arm, json('DISARM', '0000'));
+      const now = Date.now();
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+      try {
+        for (let i = 0; i < 5; i++) await handler.handle(arm, json('DISARM', '0000'));
+        await handler.handle(arm, json('DISARM', '1234'));
+        expect(posts()).toHaveLength(0);
+        clock.mockReturnValue(now + 4 * 60_000);
+        await handler.handle(arm, json('DISARM', '1234'));
+        expect(posts()).toHaveLength(0);
+        clock.mockReturnValue(now + 5 * 60_000 + 1000);
+        await handler.handle(arm, json('DISARM', '1234'));
+        expect(posts()).toHaveLength(1);
+      } finally {
+        clock.mockRestore();
+      }
+    });
+
+    it('a missing code does not count, a right code resets the counter', async () => {
+      const { handler, posts } = await setup(['alarm'], undefined, { alarmCode: '1234' });
+      for (let i = 0; i < 10; i++) await handler.handle(arm, json('DISARM'));
+      for (let i = 0; i < 4; i++) await handler.handle(arm, json('DISARM', '0000'));
       await handler.handle(arm, json('DISARM', '1234'));
+      expect(posts()).toHaveLength(1);
+      for (let i = 0; i < 4; i++) await handler.handle(arm, json('DISARM', '0000'));
+      await handler.handle(arm, json('DISARM', '1234'));
+      expect(posts()).toHaveLength(2);
+    });
+
+    it('accepts only a string or a number as code', async () => {
+      const { handler, posts } = await setup(['alarm'], undefined, { alarmCode: '1234' });
+      await handler.handle(arm, '{"action":"DISARM","code":["1234"]}');
+      await handler.handle(arm, '{"action":"DISARM","code":{"a":1}}');
+      await handler.handle(arm, '{"action":"DISARM","code":true}');
       expect(posts()).toHaveLength(0);
+      await handler.handle(arm, '{"action":"DISARM","code":1234}');
+      expect(posts()).toHaveLength(1);
+    });
+
+    it('never writes the payload of an alarm command to the log', async () => {
+      const { handler } = await setup(['alarm'], undefined, { alarmCode: '1234' });
+      const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const out = vi.spyOn(console, 'log').mockImplementation(() => {});
+      try {
+        await handler.handle(arm, '{"action":"TRIGGER","code":"1234"}');
+        await handler.handle(arm, 'DISARM 1234');
+        await handler.handle(arm, '{"action":"DISARM","code":"9999"}');
+        const written = [...err.mock.calls, ...out.mock.calls].map(c => String(c[0])).join('\n');
+        expect(written).toContain('Ignoring');
+        expect(written).not.toContain('1234');
+        expect(written).not.toContain('9999');
+      } finally {
+        err.mockRestore();
+        out.mockRestore();
+      }
     });
 
     it('without a configured code the plain payload still works', async () => {
@@ -349,6 +400,7 @@ describe('CommandHandler', () => {
     const { handler, posts } = await setup();
     await handler.handle('lupusec2ha/lupusec/ZS_ba0e01/cmd/setpoint', 'warm');
     await handler.handle('lupusec2ha/lupusec/ZS_ba0e01/cmd/thermomode', 'cool');
+    await handler.handle('lupusec2ha/lupusec/ZS_ba0e01/cmd/thermomode', 'constructor');
     await handler.handle('lupusec2ha/lupusec/RF_nope/cmd/power', 'ON');
     expect(posts()).toHaveLength(0);
   });

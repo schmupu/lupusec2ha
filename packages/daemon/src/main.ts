@@ -7,7 +7,7 @@ import { cmdSubscription, statusTopic, type TopicConfig } from './discovery.js';
 import { log, redactUrl, setLogLevel } from './log.js';
 import { Publisher } from './publisher.js';
 
-const VERSION = '0.4.5';
+const VERSION = '0.4.6';
 
 async function dump(): Promise<void> {
   const cfg = loadConfig();

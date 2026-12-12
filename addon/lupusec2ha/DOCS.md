@@ -24,7 +24,7 @@ Connects a Lupusec alarm system (XT1 Plus, XT2, XT2 Plus, XT3) to Home Assistant
 
 ## Security
 
-`lock` and `alarm` are off by default. If you enable them, do not expose these entities to Assist or the HA MCP server, otherwise a voice command or an agent can open the door or disarm the alarm. An `alarm_code` helps against a mistaken tap or an automation, but whoever can publish to the command topics (`lupusec2ha/<instance>/<device>/cmd/...`) on the broker can still send a command. Restrict these topics with broker ACLs if more than your own devices have access.
+`lock` and `alarm` are off by default. If you enable them, do not expose these entities to Assist or the HA MCP server, otherwise a voice command or an agent can open the door or disarm the alarm. An `alarm_code` helps against a mistaken tap or an automation, but whoever can publish to the command topics (`lupusec2ha/<instance>/<device>/cmd/...`) on the broker can still send a command. The code travels in plain text in the command message, so everyone who may read these topics sees it. Allow reading and writing of `lupusec2ha/#` only to your own clients, and use TLS if the broker is not on the same machine. The code protects only disarming: arming and switching to another arm mode need no code. Use six or more characters, because five wrong codes block disarming for five minutes, which is a limit and not a lock. Write a code that starts with zero as text.
 
 The panel's web interface is reached without a certificate check when `lupusec_https` is on, because the panel uses a self-signed certificate.
 

@@ -17,4 +17,6 @@ services:
       # Entities that may send commands. Add lock and/or alarm to enable them (security relevant, off by default).
       CONTROLS: ${CONTROLS:-switch,light,cover,climate}
       EXEC_DELAY_MS: ${EXEC_DELAY_MS:-300}
+      # Optional: code that Home Assistant asks for when disarming (put it into .env, use six or more characters)
+      ALARM_CODE: ${ALARM_CODE:-}
       LOG_LEVEL: ${LOG_LEVEL:-info}

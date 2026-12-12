@@ -83,11 +83,20 @@ describe('Poller', () => {
     expect(poller.isOnline).toBe(true);
   });
 
-  it('reads the fast data only once when several refreshes overlap', async () => {
+  it('reads the fast data at most twice when several refreshes overlap', async () => {
     const poller = new Poller(client, { fastMs: 60_000 });
     poller.on('error', () => {});
+    // the first starts a read, the others share one more read that starts after it
     await Promise.all([poller.refresh(), poller.refresh(), poller.refresh()]);
-    expect(panel.requests.filter(r => r.path === '/action/panelCondGet')).toHaveLength(1);
+    expect(panel.requests.filter(r => r.path === '/action/panelCondGet')).toHaveLength(2);
+  });
+
+  it('a refresh without a read under way reads once', async () => {
+    const poller = new Poller(client, { fastMs: 60_000 });
+    poller.on('error', () => {});
+    await poller.refresh();
+    await poller.refresh();
+    expect(panel.requests.filter(r => r.path === '/action/panelCondGet')).toHaveLength(2);
   });
 
   it('merges edit-form data in the slow loop', async () => {

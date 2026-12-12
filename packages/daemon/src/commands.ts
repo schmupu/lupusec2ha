@@ -10,7 +10,6 @@ const SHUTTER: Record<string, 'up' | 'down' | 'stop'> = { OPEN: 'up', CLOSE: 'do
 const LOCK: Record<string, 'lock' | 'unlock' | 'open'> = { LOCK: 'lock', UNLOCK: 'unlock', OPEN: 'open' };
 const THERMO: Record<string, 'off' | 'manual' | 'auto'> = { off: 'off', heat: 'manual', auto: 'auto' };
 
-/** Commands that change continuously (sliders) are sent only after the value has settled. */
 /** Commands that already switch a light on. */
 const LIGHT_VALUE = new Set(['brightness', 'color', 'colortemp']);
 
@@ -74,7 +73,9 @@ export class CommandHandler {
       return;
     }
     if (!parsed) {
-      log.warn(`Ignoring unknown command ${topic} = "${payload}"`);
+      // The payload of an alarm command can contain the alarm code, so it is never logged.
+      const shown = t.name === 'arm1' || t.name === 'arm2' ? '(payload not logged)' : `= "${payload}"`;
+      log.warn(`Ignoring unknown command ${topic} ${shown}`);
       return;
     }
     if (!this.opts.controls.has(parsed.control)) {
@@ -187,18 +188,29 @@ export class CommandHandler {
     }
   }
 
-  /** Wrong codes in the last minute; after five of them disarming is blocked for a minute. */
-  private wrongCodes: number[] = [];
+  /** Wrong codes since the last right one; after five of them disarming is blocked for five minutes. */
+  private wrongCodes = 0;
+  private blockedUntil = 0;
 
   private checkCode(code: string | undefined): void {
     const now = Date.now();
-    this.wrongCodes = this.wrongCodes.filter(t => now - t < 60_000);
-    if (this.wrongCodes.length >= 5) throw new Error('too many wrong codes, disarming is blocked for a minute');
+    if (now < this.blockedUntil) {
+      throw new Error(`too many wrong codes, disarming is blocked for another ${Math.ceil((this.blockedUntil - now) / 1000)} s`);
+    }
+    // No code at all is a mistake of the sender (for example an automation), not a guess: it does not count.
+    if (code === undefined || code === '') throw new Error('alarm code missing');
     const want = Buffer.from(this.opts.alarmCode ?? '');
-    const got = Buffer.from(code ?? '');
-    if (want.length === got.length && timingSafeEqual(want, got)) return;
-    this.wrongCodes.push(now);
-    throw new Error(code ? 'wrong alarm code' : 'alarm code missing');
+    const got = Buffer.from(code);
+    if (want.length === got.length && timingSafeEqual(want, got)) {
+      this.wrongCodes = 0;
+      return;
+    }
+    if (++this.wrongCodes >= 5) {
+      this.wrongCodes = 0;
+      this.blockedUntil = now + 5 * 60_000;
+      log.warn('Five wrong alarm codes: disarming is blocked for five minutes');
+    }
+    throw new Error('wrong alarm code');
   }
 
   private parse(name: string, p: string, device: Device | undefined): { command: Command; control: Control } | undefined {
@@ -227,7 +239,7 @@ export class CommandHandler {
       case 'setpoint':
         return { control: 'climate', command: { kind: 'setpoint', celsius: num() } };
       case 'thermomode':
-        return THERMO[p] ? { control: 'climate', command: { kind: 'thermoMode', mode: THERMO[p] } } : undefined;
+        return Object.hasOwn(THERMO, p) ? { control: 'climate', command: { kind: 'thermoMode', mode: THERMO[p] } } : undefined;
       case 'lock':
         return LOCK[p.toUpperCase()] ? { control: 'lock', command: { kind: 'lock', action: LOCK[p.toUpperCase()] } } : undefined;
       case 'ir':
@@ -251,7 +263,9 @@ function armPayload(p: string): { action: string; code?: string } {
   if (p.startsWith('{')) {
     try {
       const o = JSON.parse(p) as { action?: unknown; code?: unknown };
-      return { action: String(o.action ?? '').toUpperCase(), code: o.code === null || o.code === undefined ? undefined : String(o.code) };
+      // Only a string or a number is a code (a number loses leading zeros, so Home Assistant sends a string for them).
+      const code = typeof o.code === 'string' ? o.code : typeof o.code === 'number' && Number.isFinite(o.code) ? String(o.code) : undefined;
+      return { action: String(o.action ?? '').toUpperCase(), code };
     } catch {
       return { action: '' };
     }
