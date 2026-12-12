@@ -54,4 +54,12 @@ Drei Gerätelisten lesen: ca. 210 ms. Ein Dimmer- oder Hue-Befehl: ca. 1,2 s, ei
 
 ## Teststatus
 
+## Alarm-Code
+
+`ALARM_CODE` (Add-on: `alarm_code`) ist leer, wenn kein Code gewünscht ist. Mit Code fragt HA beim Unscharfschalten danach (Scharfschalten ohne Code); die Zentrale selbst kann über ihre Schnittstelle keinen Code prüfen. HA reicht den Code mit dem Befehl durch (`code: REMOTE_CODE`, `command_template` mit `tojson`), der Daemon vergleicht ihn und sperrt das Unscharfschalten für eine Minute nach fünf falschen Codes. Der Code steht nicht in der Discovery-Nachricht. Ein reiner `DISARM`-Befehl ohne Code wird bei gesetztem Code abgelehnt. Wer direkt auf die Befehls-Topics schreiben darf und den Code kennt, kann trotzdem unscharf schalten; deshalb gehören Befehls-Topics in die ACL des Brokers.
+
+## Kennungen
+
+In HA zeigt die „Seriennummer“ eines Geräts die stabile Kennung `<Bereich>-<Zone>-<Typ>` (zum Beispiel `1-036-57`), die „Hardware-Version“ die Kennung der Zentrale (`NK:1ba3d1e4`). Die stabile Kennung bleibt beim Neuanlernen mit gleicher Zone gleich; ändert man Bereich oder Zone in der Lupusec, entsteht in HA ein neues Gerät. Für die Nuki-Verknüpfung gelten beide.
+
 Live bestätigt (XT2 Plus): Funksteckdose, LED Helligkeit/Farbe/Farbtemperatur, Thermostat Solltemperatur, Nuki-Schloss, Alarmpanel und IR-Tasten. Rolladen: Befehle werden ohne Fehler gesendet, die Bewegung ist nicht bestätigt (nicht testbar). Bekannt: Power Switch 1/2 und der ungekoppelte Smart Switch liefern keinen verlässlichen Zustand.

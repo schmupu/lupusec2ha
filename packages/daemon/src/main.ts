@@ -4,10 +4,10 @@ import { loadConfig } from './config.js';
 import { CommandHandler } from './commands.js';
 import { Expectations } from './expectations.js';
 import { cmdSubscription, statusTopic, type TopicConfig } from './discovery.js';
-import { log, setLogLevel } from './log.js';
+import { log, redactUrl, setLogLevel } from './log.js';
 import { Publisher } from './publisher.js';
 
-const VERSION = '0.4.4';
+const VERSION = '0.4.5';
 
 async function dump(): Promise<void> {
   const cfg = loadConfig();
@@ -47,6 +47,7 @@ async function run(): Promise<void> {
     discoveryPrefix: cfg.mqtt.discoveryPrefix,
     instance: cfg.instance,
     version: VERSION,
+    alarmPin: cfg.alarmCode ? (/^\d+$/.test(cfg.alarmCode) ? 'REMOTE_CODE' : 'REMOTE_CODE_TEXT') : undefined,
   };
 
   const client = new LupusecClient({ ...cfg.lupusec });
@@ -73,19 +74,22 @@ async function run(): Promise<void> {
   );
   let latest: Snapshot | undefined;
   const expectations = new Expectations();
+  let readBack: NodeJS.Timeout[] = [];
   const afterCommand = (): void => {
-    // The panel needs a moment to apply a command, so read back twice.
-    setTimeout(() => void poller.refresh(), 1000).unref();
-    setTimeout(() => void poller.refresh(), 4000).unref();
+    // The panel needs a moment to apply a command, so read back twice, counted from the last command.
+    // Without this every command of a slider drag would queue two full reads at the panel.
+    for (const t of readBack) clearTimeout(t);
+    readBack = [setTimeout(() => void poller.refresh(), 1000), setTimeout(() => void poller.refresh(), 4000)];
+    for (const t of readBack) t.unref();
   };
   // Show the expected state in Home Assistant right away instead of after the next poll.
   const onAccepted = (): void => {
     if (latest) publisher.handle(expectations.apply(latest)).catch(e => log.error('publish failed', e));
   };
-  const handler = new CommandHandler(client, topics, () => latest, { controls, delayMs: cfg.execDelayMs, mode: cfg.execMode, afterCommand, expectations, onAccepted });
+  const handler = new CommandHandler(client, topics, () => latest, { controls, delayMs: cfg.execDelayMs, mode: cfg.execMode, alarmCode: cfg.alarmCode, afterCommand, expectations, onAccepted });
 
   mq.on('connect', () => {
-    log.info(`MQTT connected to ${cfg.mqtt.url}`);
+    log.info(`MQTT connected to ${redactUrl(cfg.mqtt.url)}`);
     void mq.subscribeAsync(`${cfg.mqtt.discoveryPrefix}/status`);
     if (controls.size) void mq.subscribeAsync(cmdSubscription(topics));
     // Retained discovery of an earlier run: lets the publisher clear entities that no longer exist.

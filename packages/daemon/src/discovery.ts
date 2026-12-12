@@ -6,6 +6,8 @@ export interface TopicConfig {
   discoveryPrefix: string;
   instance: string;
   version: string;
+  /** Set when an alarm code is configured (see `CmdTopics.alarmPin`). */
+  alarmPin?: 'REMOTE_CODE' | 'REMOTE_CODE_TEXT';
 }
 
 /** `RF:025b2510` -> `RF_025b2510` (safe for topics and object ids). */
@@ -56,7 +58,7 @@ export function buildDiscovery(c: TopicConfig, device: Device, specs: EntitySpec
     if (s.enabledByDefault === false) comp.enabled_by_default = false;
     if (s.options) comp.options = s.options;
     if (s.discovery) {
-      const extra = s.discovery({ cmd: n => cmdTopic(c, device.id, n), state });
+      const extra = s.discovery({ cmd: n => cmdTopic(c, device.id, n), state, alarmPin: c.alarmPin });
       for (const [k, v] of Object.entries(extra)) {
         if (v === undefined) delete comp[k];
         else comp[k] = v;

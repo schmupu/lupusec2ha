@@ -10,6 +10,8 @@ export interface CmdTopics {
   /** Command topic for a named command. */
   cmd: (name: string) => string;
   state: string;
+  /** An alarm code is configured: Home Assistant asks for it (numeric or text dialog) and hands it to the daemon. */
+  alarmPin?: 'REMOTE_CODE' | 'REMOTE_CODE_TEXT';
 }
 
 /**
@@ -279,8 +281,10 @@ const arm = (area: 1 | 2): EntitySpec => ({
   key: `arm${area}`, component: 'alarm_control_panel', control: 'alarm', name: `Area ${area}`, value: armState(area),
   discovery: t => ({
     command_topic: t.cmd(`arm${area}`),
-    code_arm_required: false,
-    code_disarm_required: false,
+    // With a code only disarming asks for it. The daemon checks it (REMOTE_CODE), so it is not part of the discovery message.
+    ...(t.alarmPin
+      ? { code: t.alarmPin, code_arm_required: false, code_disarm_required: true, command_template: '{{ {"action": action, "code": code} | tojson }}' }
+      : { code_arm_required: false, code_disarm_required: false }),
     supported_features: ['arm_away', 'arm_home', 'arm_night', 'arm_custom_bypass'],
   }),
 });

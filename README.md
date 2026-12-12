@@ -43,6 +43,7 @@ All device types of the ioBroker adapter are supported, but only part of them co
 | `CONTROLS` | entity types that may send commands: `switch`, `light`, `cover`, `climate`, `lock`, `alarm`, `remote` (IR remote buttons); empty = read only | `switch,light,cover,climate,remote` |
 | `EXEC_MODE` | how sliders (brightness, colour, setpoint) are sent: `latest` sends at once and keeps only the newest value while a command is under way, `debounce` waits `EXEC_DELAY_MS` after the last value | `latest` |
 | `EXEC_DELAY_MS` | wait before sending brightness, colour and setpoint commands (merges quick changes) | `300` |
+| `ALARM_CODE` | optional code that Home Assistant asks for when disarming; the daemon checks it. Not the panel's code, it only protects the operation in HA | |
 | `NUKI_DOOR_LINKS` | optional link Nuki to door contact for the state "open": `<Nuki>=<door contact>`, several separated by comma. Use the serial numbers Home Assistant shows on the devices (`1-036-57=1-006-04`); the panel ids (`NK:xxxx=RF:yyyy`) work too | |
 | `INSTANCE`, `EXPOSE_DIAGNOSTICS`, `LOG_LEVEL` | misc | `lupusec`, `true`, `info` |
 
@@ -55,7 +56,7 @@ The panel accepts only one web session at a time: stop the ioBroker lupusec adap
 ## Check the raw data of your panel
 
 ```
-node packages/daemon/dist/main.js dump > dump.json
+node packages/daemon/dist/main.js dump > dump.json   # contains device ids and names: look through it before you post it
 ```
 
 prints the raw responses (passwords are not part of it). Useful for bug reports and for confirming the field names.

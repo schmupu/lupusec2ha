@@ -15,6 +15,7 @@ export interface AddonOptions {
   exec_mode?: string;
   exec_delay_ms?: number;
   nuki_door_links?: string;
+  alarm_code?: string;
   instance?: string;
   log_level?: string;
   mqtt_host?: string;
@@ -48,6 +49,7 @@ export function optionsToEnv(o: AddonOptions, service?: MqttService): Record<str
   set('EXEC_MODE', o.exec_mode);
   set('EXEC_DELAY_MS', o.exec_delay_ms);
   set('NUKI_DOOR_LINKS', o.nuki_door_links);
+  set('ALARM_CODE', o.alarm_code);
   set('INSTANCE', o.instance);
   set('LOG_LEVEL', o.log_level);
 

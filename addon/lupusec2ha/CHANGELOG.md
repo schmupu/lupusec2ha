@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.5
+
+- New option `alarm_code`: with a code Home Assistant asks for it when disarming, the daemon checks it (five wrong codes block disarming for a minute). Empty means no code, as before.
+- Dimming no longer leaves a backlog of reads at the panel: the read-back after commands is counted from the last command, and only one read runs at a time.
+- A request refused with 401/403 gets a new token and is repeated once.
+- The log no longer shows credentials of the MQTT URL.
+- A power command with a payload other than ON or OFF is ignored.
+- The image build runs the tests first and checks that the add-on version matches the tag.
+- English translation of the options, maintainer in `repository.yaml`, security notes in the documentation.
+
 ## 0.4.4
 
 - `nuki_door_links` accepts the serial numbers that Home Assistant shows on the devices (`1-036-57=1-006-04`). The panel ids still work.

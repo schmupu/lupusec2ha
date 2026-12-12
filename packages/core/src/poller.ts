@@ -57,7 +57,7 @@ export class Poller extends EventEmitter<PollerEvents> {
     clearTimeout(this.slowTimer);
   }
 
-  /** Poll the fast data once, right now (e.g. after a command). */
+  /** Poll the fast data once, right now (e.g. after a command). A read that is under way counts. */
   async refresh(): Promise<void> {
     await this.fastCycle();
   }
@@ -74,7 +74,17 @@ export class Poller extends EventEmitter<PollerEvents> {
     if (this.running) this.slowTimer = setTimeout(() => void this.slowLoop(), this.opts.slowMs ?? 60_000);
   }
 
-  private async fastCycle(): Promise<void> {
+  private cycle?: Promise<void>;
+
+  /** Only one read of the fast data runs at a time; a caller during a read waits for that one. */
+  private fastCycle(): Promise<void> {
+    this.cycle ??= this.readFast().finally(() => {
+      this.cycle = undefined;
+    });
+    return this.cycle;
+  }
+
+  private async readFast(): Promise<void> {
     try {
       const [panelRaw, deviceRows] = await Promise.all([this.client.panelCond(), this.client.deviceRows()]);
       this.rows.clear();

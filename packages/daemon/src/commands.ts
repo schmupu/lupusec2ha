@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto';
 import { runCommand, type Command, type Device, type LupusecClient, type Snapshot } from '@lupusec2ha/core';
 import { parseCmdTopic, safeId, type TopicConfig } from './discovery.js';
 import { log } from './log.js';
@@ -36,6 +37,8 @@ export interface HandlerOptions {
   delayMs: number;
   /** Default `latest`. */
   mode?: ExecMode;
+  /** If set, disarming needs this code (sent by Home Assistant with the command). */
+  alarmCode?: string;
   /** Values a command should produce are shown until the panel confirms them. */
   expectations?: Expectations;
   /** Called as soon as a command is accepted, so that the expected state can be published at once. */
@@ -184,6 +187,20 @@ export class CommandHandler {
     }
   }
 
+  /** Wrong codes in the last minute; after five of them disarming is blocked for a minute. */
+  private wrongCodes: number[] = [];
+
+  private checkCode(code: string | undefined): void {
+    const now = Date.now();
+    this.wrongCodes = this.wrongCodes.filter(t => now - t < 60_000);
+    if (this.wrongCodes.length >= 5) throw new Error('too many wrong codes, disarming is blocked for a minute');
+    const want = Buffer.from(this.opts.alarmCode ?? '');
+    const got = Buffer.from(code ?? '');
+    if (want.length === got.length && timingSafeEqual(want, got)) return;
+    this.wrongCodes.push(now);
+    throw new Error(code ? 'wrong alarm code' : 'alarm code missing');
+  }
+
   private parse(name: string, p: string, device: Device | undefined): { command: Command; control: Control } | undefined {
     const num = (): number => {
       const n = Number(p);
@@ -192,6 +209,7 @@ export class CommandHandler {
     };
     switch (name) {
       case 'power': {
+        if (!['ON', 'OFF'].includes(p.toUpperCase())) return undefined;
         const control: Control = device?.family === 'type_dimmer' || device?.family === 'type_hue' ? 'light' : 'switch';
         return { control, command: { kind: 'power', on: p.toUpperCase() === 'ON' } };
       }
@@ -215,12 +233,28 @@ export class CommandHandler {
       case 'ir':
         return { control: 'remote', command: { kind: 'ir', mode: num() } };
       case 'arm1':
-      case 'arm2':
-        return ARM_MODES[p.toUpperCase()] !== undefined
-          ? { control: 'alarm', command: { kind: 'arm', area: name === 'arm1' ? 1 : 2, mode: ARM_MODES[p.toUpperCase()] } }
-          : undefined;
+      case 'arm2': {
+        const { action, code } = armPayload(p);
+        const mode = ARM_MODES[action];
+        if (mode === undefined) return undefined;
+        if (mode === 0 && this.opts.alarmCode) this.checkCode(code);
+        return { control: 'alarm', command: { kind: 'arm', area: name === 'arm1' ? 1 : 2, mode } };
+      }
       default:
         return undefined;
     }
   }
+}
+
+/** The payload is either the plain action (`DISARM`) or JSON with action and code (`{"action":"DISARM","code":"1234"}`). */
+function armPayload(p: string): { action: string; code?: string } {
+  if (p.startsWith('{')) {
+    try {
+      const o = JSON.parse(p) as { action?: unknown; code?: unknown };
+      return { action: String(o.action ?? '').toUpperCase(), code: o.code === null || o.code === undefined ? undefined : String(o.code) };
+    } catch {
+      return { action: '' };
+    }
+  }
+  return { action: p.toUpperCase() };
 }

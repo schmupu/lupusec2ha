@@ -18,3 +18,15 @@ export const log = {
   warn: (m: string, e?: unknown) => emit('warn', m, e),
   error: (m: string, e?: unknown) => emit('error', m, e),
 };
+
+/** `mqtt://user:secret@host:1883` -> `mqtt://host:1883` (the log must not contain credentials). */
+export function redactUrl(url: string): string {
+  try {
+    const u = new URL(url);
+    u.username = '';
+    u.password = '';
+    return u.toString().replace(/\/$/, '');
+  } catch {
+    return url.replace(/\/\/[^@/]*@/, '//');
+  }
+}

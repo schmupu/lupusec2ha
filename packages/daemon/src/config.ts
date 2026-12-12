@@ -29,6 +29,8 @@ export interface Config {
   execDelayMs: number;
   /** Nuki device id -> door contact device id. */
   nukiDoorLinks: Record<string, string>;
+  /** Optional code that Home Assistant asks for before the alarm is disarmed; empty means none. */
+  alarmCode: string;
   logLevel: string;
 }
 
@@ -68,6 +70,7 @@ export function loadConfig(env: Env = process.env): Config {
     execMode: (env.EXEC_MODE ?? y.exec_mode ?? 'latest') === 'debounce' ? 'debounce' : 'latest',
     execDelayMs: Number(env.EXEC_DELAY_MS ?? y.exec_delay_ms ?? 300),
     nukiDoorLinks: parseLinks(env.NUKI_DOOR_LINKS) ?? y.nuki?.door_links ?? {},
+    alarmCode: String(env.ALARM_CODE ?? y.alarm_code ?? '').trim(),
     logLevel: env.LOG_LEVEL ?? y.log_level ?? 'info',
   };
   validate(config);

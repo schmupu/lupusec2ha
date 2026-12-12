@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { LupusecClient, normalizeDevice, normalizePanel, planCommand, type Snapshot } from '@lupusec2ha/core';
-import { CommandHandler } from '../src/commands.js';
+import { CommandHandler, type HandlerOptions } from '../src/commands.js';
+import { redactUrl } from '../src/log.js';
 import { Expectations } from '../src/expectations.js';
 import { buildDiscovery, buildState, cmdTopic, parseCmdTopic } from '../src/discovery.js';
 import { panelAsDevice, panelSpecs, specsFor, type Control } from '../src/mapping.js';
@@ -176,12 +177,12 @@ describe('CommandHandler', () => {
     await panel?.close();
   });
 
-  const setup = async (controls: Control[] = ['switch', 'light', 'cover', 'climate'], mode?: 'latest' | 'debounce') => {
+  const setup = async (controls: Control[] = ['switch', 'light', 'cover', 'climate'], mode?: 'latest' | 'debounce', extra: Partial<HandlerOptions> = {}) => {
     panel = await startFakePanel();
     client = new LupusecClient({ host: '127.0.0.1', port: panel.port, username: 'a', password: 'b' });
     const snap: Snapshot = { panel: normalizePanel(f.panelCond), devices: new Map([plug, dimmer, thermo, nuki].map(d => [d.id, d])), timestamp: 0 };
     let after = 0;
-    const handler = new CommandHandler(client, topics, () => snap, { controls: new Set(controls), delayMs: 30, mode, expectations: new Expectations(), afterCommand: () => after++ });
+    const handler = new CommandHandler(client, topics, () => snap, { controls: new Set(controls), delayMs: 30, mode, expectations: new Expectations(), afterCommand: () => after++, ...extra });
     return { handler, posts: () => panel.requests.filter(r => r.method === 'POST'), after: () => after };
   };
 
@@ -272,6 +273,59 @@ describe('CommandHandler', () => {
     await Promise.all(['ON', 'OFF'].map(v => handler.handle('lupusec2ha/lupusec/RF_aa11/cmd/power', v)));
     await new Promise(r => setTimeout(r, 100));
     expect(posts().map(r => /sw%3D(\w+)/.exec(r.body)?.[1])).toEqual(['on', 'off']);
+  });
+
+  it('ignores a power payload that is neither ON nor OFF', async () => {
+    const { handler, posts } = await setup();
+    for (const v of ['TOGGLE', '', 'ONN']) await handler.handle('lupusec2ha/lupusec/RF_aa11/cmd/power', v);
+    expect(posts()).toHaveLength(0);
+  });
+
+  describe('alarm code', () => {
+    const arm = 'lupusec2ha/lupusec/panel/cmd/arm1';
+    const json = (action: string, code?: string): string => JSON.stringify({ action, code: code ?? null });
+
+    it('arming needs no code, disarming needs the right one', async () => {
+      const { handler, posts } = await setup(['alarm'], undefined, { alarmCode: '1234' });
+      await handler.handle(arm, json('ARM_AWAY'));
+      expect(posts()).toHaveLength(1);
+      await handler.handle(arm, 'DISARM'); // plain payload: no code
+      await handler.handle(arm, json('DISARM'));
+      await handler.handle(arm, json('DISARM', '9999'));
+      expect(posts()).toHaveLength(1);
+      await handler.handle(arm, json('DISARM', '1234'));
+      expect(posts()).toHaveLength(2);
+      expect(posts()[1].body).toContain('mode=0');
+    });
+
+    it('blocks disarming for a minute after five wrong codes', async () => {
+      const { handler, posts } = await setup(['alarm'], undefined, { alarmCode: '1234' });
+      for (let i = 0; i < 5; i++) await handler.handle(arm, json('DISARM', '0000'));
+      await handler.handle(arm, json('DISARM', '1234'));
+      expect(posts()).toHaveLength(0);
+    });
+
+    it('without a configured code the plain payload still works', async () => {
+      const { handler, posts } = await setup(['alarm']);
+      await handler.handle(arm, 'DISARM');
+      expect(posts()).toHaveLength(1);
+    });
+
+    it('discovery asks for the code only when disarming', () => {
+      const panel = panelAsDevice(normalizePanel(f.panelCond));
+      const alarm = panelSpecs(panel, false, ALL).filter(s => s.component === 'alarm_control_panel');
+      const plain: any = (buildDiscovery(topics, panel, alarm).components as any).arm1;
+      expect(plain.code).toBeUndefined();
+      const withCode: any = (buildDiscovery({ ...topics, alarmPin: 'REMOTE_CODE' }, panel, alarm).components as any).arm1;
+      expect(withCode).toMatchObject({ code: 'REMOTE_CODE', code_arm_required: false, code_disarm_required: true });
+      expect(withCode.command_template).toContain('tojson');
+      expect(JSON.stringify(withCode)).not.toContain('1234');
+    });
+  });
+
+  it('removes credentials from a URL for the log', () => {
+    expect(redactUrl('mqtt://user:secret@broker:1883')).toBe('mqtt://broker:1883');
+    expect(redactUrl('mqtt://broker:1883')).toBe('mqtt://broker:1883');
   });
 
   it('ignores controls that are not enabled', async () => {

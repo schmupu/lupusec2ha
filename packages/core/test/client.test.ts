@@ -28,6 +28,18 @@ describe('LupusecClient', () => {
     expect(panel.maxConcurrent).toBe(1);
   });
 
+  it('gets a new token and repeats the request after a 401', async () => {
+    await client.panelCond();
+    panel.unauthorized = 1;
+    await expect(client.panelCond()).resolves.toBeTruthy();
+    expect(panel.requests.filter(r => r.path === '/action/tokenGet')).toHaveLength(2);
+  });
+
+  it('gives up after a second 401', async () => {
+    panel.unauthorized = 5;
+    await expect(client.panelCond()).rejects.toThrow(/HTTP 401/);
+  });
+
   it('lets a command overtake waiting polls', async () => {
     await client.panelCond(); // token fetched
     panel.requests.length = 0;
@@ -69,6 +81,13 @@ describe('Poller', () => {
     // door contact is open and Nuki unlocked -> "open"
     expect(snap.devices.get('NK:1ba3d1e4').values.nuki_state).toBe(0);
     expect(poller.isOnline).toBe(true);
+  });
+
+  it('reads the fast data only once when several refreshes overlap', async () => {
+    const poller = new Poller(client, { fastMs: 60_000 });
+    poller.on('error', () => {});
+    await Promise.all([poller.refresh(), poller.refresh(), poller.refresh()]);
+    expect(panel.requests.filter(r => r.path === '/action/panelCondGet')).toHaveLength(1);
   });
 
   it('merges edit-form data in the slow loop', async () => {

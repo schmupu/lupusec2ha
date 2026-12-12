@@ -23,6 +23,9 @@ configuration:
   nuki_door_links:
     name: Nuki-Türkontakt-Verknüpfung
     description: "Format Nuki=Türkontakt mit der Seriennummer aus HA (Gerät, Seriennummer), z. B. 1-036-57=1-006-04. Mehrere mit Komma. Die Panel-IDs NK:xxxx=RF:yyyy gehen auch."
+  alarm_code:
+    name: Code zum Unscharfschalten (optional)
+    description: Leer heißt kein Code. Mit Code fragt HA beim Unscharfschalten danach, der Daemon prüft ihn. Das ist nicht der Code der Zentrale und schützt nur die Bedienung in HA.
   instance:
     name: Instanzname
   log_level:

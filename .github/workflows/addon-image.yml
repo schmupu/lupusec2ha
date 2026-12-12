@@ -7,7 +7,27 @@ permissions:
   contents: read
   packages: write
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - id: ver
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          addon=$(grep -m1 '^version:' addon/lupusec2ha/config.yaml | sed -E 's/version: *"?([^"]*)"?/\1/')
+          echo "tag=$tag add-on=$addon"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "$tag" != "$addon" ]; then
+            echo "::error::tag $tag does not match the add-on version $addon"
+            exit 1
+          fi
+      - run: npm install --no-audit --no-fund
+      - run: npx tsc -b packages/core packages/daemon
+      - run: npx vitest run
   image:
+    needs: test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

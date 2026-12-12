@@ -9,13 +9,15 @@ export interface FakePanel {
   failing: boolean;
   /** Number of Nuki commands that are answered with result 0 before one succeeds. */
   nukiFailures: number;
+  /** The next N requests (except the token request) are answered with HTTP 401. */
+  unauthorized: number;
   close(): Promise<void>;
 }
 
 /** Tiny stand-in for the Lupusec web interface. */
 export async function startFakePanel(): Promise<FakePanel> {
   let active = 0;
-  const state: FakePanel = { port: 0, requests: [], maxConcurrent: 0, failing: false, nukiFailures: 0, close: async () => {} };
+  const state: FakePanel = { port: 0, requests: [], maxConcurrent: 0, failing: false, nukiFailures: 0, unauthorized: 0, close: async () => {} };
   const server = http.createServer((req, res) => {
     active++;
     state.maxConcurrent = Math.max(state.maxConcurrent, active);
@@ -28,6 +30,12 @@ export async function startFakePanel(): Promise<FakePanel> {
         if (state.failing) {
           res.statusCode = 500;
           res.end('boom');
+          return;
+        }
+        if (state.unauthorized > 0 && req.url !== '/action/tokenGet') {
+          state.unauthorized--;
+          res.statusCode = 401;
+          res.end('no');
           return;
         }
         const json = (o: unknown) => res.end(JSON.stringify(o, null, '\t').replace(/\n/g, '\r\n'));

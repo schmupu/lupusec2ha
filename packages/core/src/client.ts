@@ -14,6 +14,13 @@ export interface ClientOptions {
   tokenTtlMs?: number;
 }
 
+/** An HTTP error answer of the panel; `status` tells 401/403 (token no longer valid) from the rest. */
+export class HttpError extends Error {
+  constructor(readonly status: number, path: string) {
+    super(`Lupusec: HTTP ${status} for ${path}`);
+  }
+}
+
 export interface Response<T = unknown> {
   status: number;
   data: T;
@@ -84,7 +91,7 @@ export class LupusecClient {
     job();
   }
 
-  private async withToken<T>(fn: (token: string) => Promise<T>): Promise<T> {
+  private async withToken<T>(fn: (token: string) => Promise<T>, retried = false): Promise<T> {
     const ttl = this.opts.tokenTtlMs ?? 60_000;
     if (!this.token || Date.now() - this.tokenTime > ttl) {
       const res = await this.request('GET', '/action/tokenGet', undefined);
@@ -93,7 +100,17 @@ export class LupusecClient {
       this.token = message;
       this.tokenTime = Date.now();
     }
-    return fn(this.token);
+    try {
+      return await fn(this.token);
+    } catch (err) {
+      // The token can become invalid before its time (for example another login at the web interface).
+      // Fetch a new one and try the request once more.
+      if (err instanceof HttpError && (err.status === 401 || err.status === 403) && !retried) {
+        this.invalidateToken();
+        return this.withToken(fn, true);
+      }
+      throw err;
+    }
   }
 
   private request(method: 'GET' | 'POST', path: string, token?: string, body?: string): Promise<Response> {
@@ -114,7 +131,7 @@ export class LupusecClient {
           res.on('end', () => {
             const status = res.statusCode ?? 0;
             if (status >= 400) {
-              reject(new Error(`Lupusec: HTTP ${status} for ${path}`));
+              reject(new HttpError(status, path));
               return;
             }
             resolve({ status, data: parseLupusecJson(Buffer.concat(chunks).toString('utf8')) });
