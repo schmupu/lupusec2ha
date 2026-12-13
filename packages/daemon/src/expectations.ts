@@ -18,8 +18,13 @@ export interface Expected {
 }
 
 interface Item extends Expected {
+  /** `Infinity` while the command is under way, afterwards the end of the hold time. */
   until: number;
+  since: number;
 }
+
+/** An expectation whose command never reported back is dropped after this time, in ms (a safety net). */
+const MAX_IN_FLIGHT_MS = 120_000;
 
 export class Expectations {
   private items = new Map<string, Item>();
@@ -31,7 +36,7 @@ export class Expectations {
 
   /** Expect values; they are held without a time limit until `release` (the command is in flight). */
   expect(list: Expected[]): void {
-    for (const e of list) this.items.set(`${e.id}|${e.key}`, { ...e, until: Infinity });
+    for (const e of list) this.items.set(`${e.id}|${e.key}`, { ...e, until: Infinity, since: this.now() });
   }
 
   /**
@@ -69,7 +74,15 @@ export class Expectations {
     const panel = { ...snapshot.panel, modes: { ...snapshot.panel.modes } };
     for (const [k, item] of this.items) {
       const real = item.id === PANEL_ID ? panel.modes[item.key === 'mode2' ? 2 : 1] : devices.get(item.id)?.values[item.key];
-      if (real !== undefined && (close(real, item.value, item.tolerance) || item.also?.includes(real))) {
+      // While the command is under way the panel cannot confirm anything. What it reports then is the state from
+      // before the command, and with "on" still running and "off" already waiting that state equals the expected
+      // "off" by chance: taking it as confirmation would let the result of "on" show through afterwards.
+      const inFlight = item.until === Infinity;
+      if (inFlight && this.now() - item.since > MAX_IN_FLIGHT_MS) {
+        this.items.delete(k);
+        continue;
+      }
+      if (!inFlight && real !== undefined && (close(real, item.value, item.tolerance) || item.also?.includes(real))) {
         this.items.delete(k); // confirmed
         continue;
       }

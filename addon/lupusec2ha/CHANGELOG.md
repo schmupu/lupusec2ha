@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.1
+
+- Fixed: a tile that jumped back after quick switching. Since 0.5.0 status polls run next to commands; a poll that arrived while "on" was still under way and "off" was already waiting reported the state from before "on", which was taken for the confirmation of "off". The result of "on" then showed through until "off" was finished (seen in Home Assistant and Apple Home as on, off, on, off). While a command is under way nothing the panel reports counts as its confirmation any more.
+- An expectation whose command never reports back is dropped after two minutes.
+- Documentation: disclaimer in the README and in the add-on documentation (unofficial project, no affiliation with LUPUS-Electronics, Home Assistant, Apple or Nuki, no warranty, no liability for the alarm, lock and door functions).
+
 ## 0.5.0
 
 Existing entities keep their ids and names; new ones are added. The options `exec_mode` and `exec_delay_ms` are gone (a leftover value is ignored).

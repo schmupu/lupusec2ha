@@ -46,7 +46,7 @@ Bedeutung der drei Zustände und Befehle: `locked` = verriegelt (Befehl Verriege
 Die Zentrale liefert den neuen Wert erst kurz nach dem Befehl, ein bereits laufender Poll kann noch den alten Wert zurückgeben. Damit der Schalter nicht kurz zurückspringt:
 
 1. Ein Befehl legt die erwarteten Werte fest und veröffentlicht sofort den erwarteten Zustand.
-2. Der erwartete Wert bleibt, bis die Zentrale ihn bestätigt (mit Toleranz bei Farbe und Temperatur) oder die Haltezeit endet (10 s; Helligkeit und Farbe 15 s; Nuki 45 s). Danach gilt wieder der Wert der Zentrale.
+2. Solange der Befehl läuft, gilt nichts, was die Zentrale meldet, als Bestätigung: Sie meldet dann noch den Zustand von vor dem Befehl, und der kann zufällig dem erwarteten gleichen (läuft „an“ noch und wartet „aus“ schon, meldet sie „aus“). Danach bleibt der erwartete Wert, bis die Zentrale ihn bestätigt (mit Toleranz bei Farbe und Temperatur) oder die Haltezeit endet (10 s; Helligkeit und Farbe 15 s; Nuki 45 s). Danach gilt wieder der Wert der Zentrale.
 3. Schlägt der Befehl fehl, wird die Erwartung verworfen. Hat ein neuerer Befehl dieselbe Erwartung inzwischen ersetzt, bleibt dessen Wert stehen.
 
 Gemessen: Nach dem Schalten steht der neue Zustand in der Liste, sobald die Zentrale den Befehl beantwortet hat. Nach dem Dimmen zeigt die Liste die neue Helligkeit erst nach rund 5 s, "an" über den Dimmbefehl nach rund 7 s. Den neuen Schloss-Zustand meldet sie mehr als 6 s nach Befehlsende.

@@ -2,7 +2,7 @@
 
 Lupusec alarm systems (XT1 Plus, XT2, XT2 Plus, XT3) for Home Assistant via MQTT Discovery.
 
-**Status:** 0.5.0 (read and control, runs as a Home Assistant add-on or in Docker). All device types of the ioBroker.lupusec adapter are read and published; switches, lights (dimmer and Hue), shutters, thermostats, the Nuki lock, the alarm panel and the IR remote can be controlled. Control is opt-in per entity type, see `CONTROLS`. Scope, device mapping and MQTT schema: [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md), control details: [docs/STEUERUNG.md](docs/STEUERUNG.md) (both German).
+**Status:** 0.5.1 (read and control, runs as a Home Assistant add-on or in Docker). All device types of the ioBroker.lupusec adapter are read and published; switches, lights (dimmer and Hue), shutters, thermostats, the Nuki lock, the alarm panel and the IR remote can be controlled. Control is opt-in per entity type, see `CONTROLS`. Scope, device mapping and MQTT schema: [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md), control details: [docs/STEUERUNG.md](docs/STEUERUNG.md) (both German).
 
 ## Installation
 
@@ -69,6 +69,16 @@ npm test
 npm run build
 ```
 
+## Disclaimer
+
+lupusec2ha is an unofficial, private open-source project. It is not affiliated with, endorsed by or supported by LUPUS-Electronics, Home Assistant, Apple or Nuki. Product names and trademarks belong to their owners and are used only to say what the software works with.
+
+The software talks to the panel through its web interface. That is not a documented or guaranteed interface: a firmware update of the panel can break it at any time.
+
+**No warranty, no liability.** The software is provided "as is" under the MIT license. It is not a certified alarm or alarm transmission system. It must not be the only way you learn about a burglary, fire, gas, water or medical alarm, and not the only way you arm, disarm, lock or open. States can be late, wrong or missing; commands can fail or arrive late. You use the alarm, lock and door functions at your own risk. To the extent permitted by law the author accepts no liability for damage that arises from the use of this software, for example from an alarm that was not reported, an alarm system that was disarmed, or a door that was unlocked or opened.
+
+**Deutsch:** Inoffiziell, keine Verbindung zu LUPUS-Electronics, Home Assistant, Apple oder Nuki, ohne Gewähr. Die Software ist keine zertifizierte Alarm- oder Alarmübertragungsanlage und darf nicht der einzige Weg sein, über den ein Alarm gemeldet oder die Anlage, das Schloss oder die Tür bedient wird. Zustände können verspätet, falsch oder gar nicht ankommen, Befehle können scheitern. Die Nutzung der Alarm-, Schloss- und Türfunktionen geschieht auf eigenes Risiko; soweit gesetzlich zulässig, haftet der Autor nicht für Schäden aus der Nutzung, etwa durch einen nicht gemeldeten Alarm, eine unscharf geschaltete Anlage oder eine entriegelte oder geöffnete Tür.
+
 ## License
 
-MIT
+MIT, see [LICENSE](LICENSE). The core is derived from [ioBroker.lupusec](https://github.com/schmupu/ioBroker.lupusec) by the same author (MIT).
