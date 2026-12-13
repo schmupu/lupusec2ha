@@ -6,11 +6,13 @@ import { degreeToHue, kelvinToCtemp, percentToSat } from './util.js';
 export type Command =
   | { kind: 'power'; on: boolean; minutes?: number }
   | { kind: 'brightness'; percent: number }
-  | { kind: 'color'; hue: number; sat: number }
-  | { kind: 'colorTemp'; kelvin: number }
+  | { kind: 'color'; hue: number; sat: number; minutes?: number }
+  | { kind: 'colorTemp'; kelvin: number; minutes?: number }
   | { kind: 'shutter'; action: 'up' | 'down' | 'stop' }
   | { kind: 'setpoint'; celsius: number }
   | { kind: 'thermoMode'; mode: 'off' | 'manual' | 'auto' }
+  /** Correction of the temperature the thermostat measures, -2.5 to 2.5 °C in half degrees. */
+  | { kind: 'thermoOffset'; celsius: number }
   | { kind: 'lock'; action: 'lock' | 'unlock' | 'open' }
   | { kind: 'arm'; area: 1 | 2; mode: 0 | 1 | 2 | 3 | 4 }
   /** Press a button of an IR appliance; `mode` is the button number of the panel (17..24, 33..40, ...). */
@@ -50,11 +52,11 @@ export function planCommand(device: Device | undefined, cmd: Command): Action[] 
     }
     case 'color': {
       const d = need(device, ['type_hue'], cmd.kind);
-      return [exec(d, `dimmer=on&hue=${degreeToHue(cmd.hue)},${percentToSat(cmd.sat)},-1,-1,-1&pd=`)];
+      return [exec(d, `dimmer=on&hue=${degreeToHue(cmd.hue)},${percentToSat(cmd.sat)},-1,-1,-1&pd=${pd(cmd.minutes)}`)];
     }
     case 'colorTemp': {
       const d = need(device, ['type_hue'], cmd.kind);
-      return [exec(d, `dimmer=on&hue=-1,-1,${kelvinToCtemp(cmd.kelvin)},-1,-1&pd=`)];
+      return [exec(d, `dimmer=on&hue=-1,-1,${kelvinToCtemp(cmd.kelvin)},-1,-1&pd=${pd(cmd.minutes)}`)];
     }
     case 'shutter': {
       const d = need(device, ['type_shutter'], cmd.kind);
@@ -74,6 +76,12 @@ export function planCommand(device: Device | undefined, cmd: Command): Action[] 
       if (d.values.off === true) actions.push(thermo(d, 't_mode', { thermo_mode: 4 }));
       actions.push(thermo(d, 't_schd_setting', { thermo_schd_setting: cmd.mode === 'auto' ? 1 : 0 }));
       return actions;
+    }
+    case 'thermoOffset': {
+      const d = need(device, ['type_thermostat'], cmd.kind);
+      const c = Math.min(2.5, Math.max(-2.5, Math.round(2 * cmd.celsius) / 2));
+      // -1.5 °C -> -15
+      return [thermo(d, 't_offset', { thermo_offset: Math.round(c * 10) })];
     }
     case 'lock': {
       const d = need(device, ['type_nuki'], cmd.kind);
@@ -99,22 +107,39 @@ export interface RunOptions {
   /** Pause between Nuki retries in ms. */
   nukiRetryMs?: number;
   nukiRetries?: number;
+  /** A Nuki command is not repeated once this much time has passed since the first try, in ms. */
+  nukiBudgetMs?: number;
+  /** Timeout of one Nuki request in ms. The panel answers only when the lock has finished moving (10 to 14 s were measured). */
+  nukiTimeoutMs?: number;
+  /** A command that could not be started within this time is dropped (default 10 s; a Nuki command 20 s, because it may have to wait for the one before it). */
+  maxWaitMs?: number;
 }
 
-/** Send a command to the panel. Nuki commands are repeated until the lock confirms them (result 1). */
+/**
+ * Send a command to the panel. Commands of one device run one after the other, commands of different
+ * devices next to each other. A command that had to wait too long is dropped (`ExpiredError`): a door
+ * that opens or an alarm that is switched off long after the request would be worse than no reaction.
+ * A Nuki command is repeated while the bridge does not confirm it (result 1).
+ */
 export async function runCommand(client: LupusecClient, device: Device | undefined, cmd: Command, opts: RunOptions = {}): Promise<boolean> {
   const actions = planCommand(device, cmd);
+  const key = device?.panelId ?? 'panel';
+  const maxWaitMs = opts.maxWaitMs ?? (cmd.kind === 'lock' ? 20_000 : 10_000);
   for (const a of actions) {
     if (cmd.kind !== 'lock') {
-      await client.post(a.path, a.form, { priority: true });
+      await client.post(a.path, a.form, { priority: true, key, maxWaitMs });
       continue;
     }
     const tries = opts.nukiRetries ?? 10;
+    const until = Date.now() + (opts.nukiBudgetMs ?? 30_000);
     let ok = false;
     for (let i = 0; i < tries && !ok; i++) {
-      const res = await client.post(a.path, a.form, { priority: true });
+      const res = await client.post(a.path, a.form, { priority: true, key, maxWaitMs, timeoutMs: opts.nukiTimeoutMs ?? 30_000 });
       ok = (res.data as { result?: number } | undefined)?.result === 1;
-      if (!ok && i < tries - 1) await new Promise(r => setTimeout(r, opts.nukiRetryMs ?? 1000));
+      if (ok || i === tries - 1) break;
+      const pause = opts.nukiRetryMs ?? 1000;
+      if (Date.now() + pause > until) break;
+      await new Promise(r => setTimeout(r, pause));
     }
     if (!ok) return false;
   }

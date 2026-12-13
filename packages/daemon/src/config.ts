@@ -24,13 +24,9 @@ export interface Config {
   exposeDiagnostics: boolean;
   /** Entity types that may send commands. Security relevant ones (lock, alarm) are opt-in. */
   controls: Control[];
-  /** How sliders (brightness, colour, setpoint) are sent: `latest` (default) or `debounce`. */
-  execMode: 'latest' | 'debounce';
-  /** Wait before a light is switched on, and the debounce time in `debounce` mode, in ms. */
-  execDelayMs: number;
   /** Nuki device id -> door contact device id. */
   nukiDoorLinks: Record<string, string>;
-  /** Optional code that Home Assistant asks for before the alarm is disarmed; empty means none. */
+  /** Optional code that Home Assistant asks for before the alarm mode is changed (arming and disarming); empty means none. */
   alarmCode: string;
   logLevel: string;
 }
@@ -56,7 +52,7 @@ export function loadConfig(env: Env = process.env): Config {
       https: bool(env.LUPUSEC_HTTPS ?? l.https, false),
       username: env.LUPUSEC_USERNAME ?? l.username ?? 'admin',
       password: env.LUPUSEC_PASSWORD ?? l.password ?? '',
-      pollInterval: Number(env.LUPUSEC_POLL_INTERVAL ?? l.poll_interval ?? 2),
+      pollInterval: Number(env.LUPUSEC_POLL_INTERVAL ?? l.poll_interval ?? 1),
     },
     mqtt: {
       url: mqttUrl,
@@ -68,8 +64,6 @@ export function loadConfig(env: Env = process.env): Config {
     instance: env.INSTANCE ?? y.instance ?? 'lupusec',
     exposeDiagnostics: bool(env.EXPOSE_DIAGNOSTICS ?? y.expose_diagnostics, true),
     controls: parseControls(env.CONTROLS ?? y.controls),
-    execMode: (env.EXEC_MODE ?? y.exec_mode ?? 'latest') === 'debounce' ? 'debounce' : 'latest',
-    execDelayMs: Number(env.EXEC_DELAY_MS ?? y.exec_delay_ms ?? 300),
     nukiDoorLinks: parseLinks(env.NUKI_DOOR_LINKS) ?? y.nuki?.door_links ?? {},
     alarmCode: alarmCodeOf(env.ALARM_CODE ?? y.alarm_code),
     logLevel: env.LOG_LEVEL ?? y.log_level ?? 'info',
@@ -109,6 +103,7 @@ function validate(c: Config): void {
   if (!c.lupusec.host) problems.push('LUPUSEC_HOST (lupusec.host) is required');
   if (!c.lupusec.password) problems.push('LUPUSEC_PASSWORD (lupusec.password) is required');
   if (!(c.lupusec.pollInterval >= 1)) problems.push('poll interval must be >= 1 second');
+  if (!(c.lupusec.port >= 1 && c.lupusec.port <= 65535)) problems.push('LUPUSEC_PORT (lupusec.port) must be a port number');
   if (!/^[a-zA-Z0-9_-]+$/.test(c.instance)) problems.push('instance may only contain letters, digits, _ and -');
   if (problems.length) throw new Error(`Invalid configuration:\n - ${problems.join('\n - ')}`);
 }

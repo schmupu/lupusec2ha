@@ -6,26 +6,23 @@ configuration:
     name: Port
   lupusec_https:
     name: Use HTTPS
+    description: "The panel has its own self-signed certificate; nothing has to be set up. If the port is still 80, 443 is used."
   lupusec_username:
     name: User
   lupusec_password:
     name: Password
   poll_interval:
     name: Poll interval (seconds)
+    description: "Default 1. One poll takes about 0.2 seconds."
   controls:
     name: Controllable entities
     description: Empty means read only. Possible values are switch, light, cover, climate, remote (IR buttons), lock, alarm. Lock and alarm are security relevant, do not expose them to Assist or the HA MCP server.
-  exec_mode:
-    name: How sliders are sent
-    description: latest sends at once and then only the newest value, debounce waits the delay after the last value.
-  exec_delay_ms:
-    name: Delay for sliders (ms)
   nuki_door_links:
     name: Nuki door contact link
     description: "Format Nuki=door contact with the serial numbers from HA (device, serial number), for example 1-036-57=1-006-04. Several separated by comma. The panel ids NK:xxxx=RF:yyyy work too."
   alarm_code:
-    name: Code for disarming (optional)
-    description: Empty means no code. With a code Home Assistant asks for it when disarming and the daemon checks it. It is not the code of the panel and only protects the operation in Home Assistant.
+    name: Code for the alarm panel (optional)
+    description: "Empty means no code. With a code Home Assistant asks for it at every change (arming, disarming, another mode) and the daemon checks it. It is not the code of the panel and only protects the operation in Home Assistant. Note that Apple Home (HomeKit) and automations can then only switch if they pass the code."
   instance:
     name: Instance name
   log_level:

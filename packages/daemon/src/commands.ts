@@ -1,8 +1,8 @@
 import { timingSafeEqual } from 'node:crypto';
-import { runCommand, type Command, type Device, type LupusecClient, type Snapshot } from '@lupusec2ha/core';
+import { runCommand, type Command, type Device, type LupusecClient, type RunOptions, type Snapshot } from '@lupusec2ha/core';
 import { parseCmdTopic, safeId, type TopicConfig } from './discovery.js';
 import { log } from './log.js';
-import { expectedBy, type Expected, type Expectations } from './expectations.js';
+import { expectedBy, lockResult, type Expected, type Expectations } from './expectations.js';
 import type { Control } from './mapping.js';
 
 const ARM_MODES: Record<string, 0 | 1 | 2 | 3 | 4> = { DISARM: 0, ARM_AWAY: 1, ARM_HOME: 2, ARM_NIGHT: 3, ARM_CUSTOM_BYPASS: 4 };
@@ -13,15 +13,21 @@ const THERMO: Record<string, 'off' | 'manual' | 'auto'> = { off: 'off', heat: 'm
 /** Commands that already switch a light on. */
 const LIGHT_VALUE = new Set(['brightness', 'color', 'colortemp']);
 
-const DEBOUNCED = new Set(['brightness', 'color', 'colortemp', 'setpoint']);
+/** Commands that change continuously (sliders) and ON/OFF: while one is under way only the newest value is kept. */
+const COALESCED = new Set(['brightness', 'color', 'colortemp', 'setpoint', 'offset', 'power']);
 
-/**
- * How commands that change continuously (sliders) are sent.
- * - `latest`: send at once; while a command is under way only the newest value is kept and sent right after it.
- *   The pace follows the panel, no fixed time is involved.
- * - `debounce`: wait `delayMs` after the last value (the behaviour of version 0.4.0 and before).
- */
-export type ExecMode = 'latest' | 'debounce';
+/** Devices that can be switched on for a time (`pd` of the panel). */
+const TIMED = new Set(['type_switch', 'type_pswitch', 'type_switch_power', 'type_dimmer', 'type_hue']);
+
+/** How long an expected value is shown after the command is done, in ms, if the panel does not confirm it earlier. */
+const HOLD_MS: Partial<Record<Command['kind'], number>> = {
+  // The panel shows a new brightness only about 5 s after the command, "on" through the dimmer after about 7 s.
+  brightness: 15_000,
+  color: 15_000,
+  colorTemp: 15_000,
+  // ... and a new lock state later still.
+  lock: 45_000,
+};
 
 interface Job {
   device: Device | undefined;
@@ -30,26 +36,53 @@ interface Job {
   expected: Expected[];
 }
 
+/** Switch-on time in minutes by device id (0 or none: stay on). The panel does not store it, the daemon does. */
+export class SwitchOnTimes {
+  private minutes = new Map<string, number>();
+
+  get(safeDeviceId: string): number {
+    return this.minutes.get(safeDeviceId) ?? 0;
+  }
+
+  set(safeDeviceId: string, minutes: number): void {
+    if (minutes > 0) this.minutes.set(safeDeviceId, minutes);
+    else this.minutes.delete(safeDeviceId);
+  }
+
+  /** Take over a value from an earlier run (retained state), unless one was set since the start. */
+  restore(safeDeviceId: string, minutes: number): void {
+    if (!this.minutes.has(safeDeviceId) && minutes > 0 && minutes <= 180) this.minutes.set(safeDeviceId, minutes);
+  }
+
+  /** A view of the snapshot in which every device that can be timed carries its switch-on time as `pd`. */
+  apply(snapshot: Snapshot): Snapshot {
+    const devices = new Map(snapshot.devices);
+    for (const [id, d] of devices) {
+      if (TIMED.has(d.family)) devices.set(id, { ...d, values: { ...d.values, pd: this.get(safeId(d.id)) } });
+    }
+    return { ...snapshot, devices };
+  }
+}
+
 export interface HandlerOptions {
   controls: ReadonlySet<Control>;
-  /** Wait before a light is switched on (a brightness or colour that follows makes the "on" unnecessary), and the debounce time in `debounce` mode. */
-  delayMs: number;
-  /** Default `latest`. */
-  mode?: ExecMode;
-  /** If set, disarming needs this code (sent by Home Assistant with the command). */
+  /** If set, every change of the alarm mode needs this code (sent by Home Assistant with the command). */
   alarmCode?: string;
   /** Values a command should produce are shown until the panel confirms them. */
   expectations?: Expectations;
-  /** Called as soon as a command is accepted, so that the expected state can be published at once. */
+  /** Switch-on times set in Home Assistant. */
+  switchOnTimes?: SwitchOnTimes;
+  /** Called as soon as a command is accepted or its expected state changes, so that it can be published at once. */
   onAccepted?: () => void;
   /** Called after a command was sent, to read back the new state. */
-  afterCommand: () => void;
+  afterCommand: (command: Command) => void;
+  /** Timing of the commands (tests). */
+  run?: RunOptions;
 }
 
 /** Turns MQTT command messages into panel commands. Knows MQTT topics but nothing about Home Assistant entities. */
 export class CommandHandler {
-  private timers = new Map<string, NodeJS.Timeout>();
-  /** Slider commands under way, and the newest value that arrived meanwhile (by device and command). */
+  /** Commands under way, and the newest value that arrived meanwhile (by device and command). */
   private running = new Set<string>();
   private pending = new Map<string, Job>();
 
@@ -65,9 +98,13 @@ export class CommandHandler {
     const t = parseCmdTopic(this.topics, topic);
     if (!t) return;
     const device = [...(this.snapshot()?.devices.values() ?? [])].find(d => safeId(d.id) === t.safeId);
+    if (t.name === 'pd') {
+      this.setSwitchOnTime(topic, t.safeId, payload.trim(), device);
+      return;
+    }
     let parsed: { command: Command; control: Control } | undefined;
     try {
-      parsed = this.parse(t.name, payload.trim(), device);
+      parsed = this.parse(t.name, payload.trim(), device, t.safeId);
     } catch (e) {
       log.warn(`Ignoring command ${topic}: ${(e as Error).message}`);
       return;
@@ -82,9 +119,8 @@ export class CommandHandler {
       log.warn(`Control "${parsed.control}" is not enabled, ignoring ${topic}`);
       return;
     }
-    const mode = this.opts.mode ?? 'latest';
     const lightOn = t.name === 'power' && parsed.control === 'light' && parsed.command.kind === 'power' && parsed.command.on;
-    if (mode === 'latest' && device) {
+    if (device) {
       // HA sends the brightness first and "on" right after it. If a brightness or colour that switches the light on
       // is still waiting or under way, the "on" is not needed (saves a slow round trip, no waiting involved).
       if (lightOn && this.sliderBusy(t.safeId)) {
@@ -97,29 +133,30 @@ export class CommandHandler {
     const expected = expectedBy(device, parsed.command);
     this.opts.expectations?.expect(expected);
     this.opts.onAccepted?.();
-    const key = `${t.safeId}:${t.name}`;
-    if (mode === 'latest' && (DEBOUNCED.has(t.name) || t.name === 'power')) {
-      await this.coalesce(key, { device, command: parsed.command, topic, expected });
-      return;
-    }
-    // debounce mode (behaviour up to 0.4.0): a light that is switched on together with brightness or colour is
-    // switched on by those commands already, so a waiting "on" is dropped.
-    if (t.name !== 'power' && LIGHT_VALUE.has(t.name)) {
-      clearTimeout(this.timers.get(`${t.safeId}:power`));
-      this.timers.delete(`${t.safeId}:power`);
-    }
-    if ((DEBOUNCED.has(t.name) || lightOn) && this.opts.delayMs > 0) {
-      clearTimeout(this.timers.get(key));
-      this.timers.set(key, setTimeout(() => { this.timers.delete(key); void this.send(device, parsed.command, topic, expected); }, this.opts.delayMs));
-      return;
-    }
-    await this.send(device, parsed.command, topic, expected);
+    const job: Job = { device, command: parsed.command, topic, expected };
+    if (COALESCED.has(t.name)) await this.coalesce(`${t.safeId}:${t.name}`, job);
+    else await this.send(job);
   }
 
   stop(): void {
-    for (const t of this.timers.values()) clearTimeout(t);
-    this.timers.clear();
     this.pending.clear();
+  }
+
+  /** The switch-on time is kept in the daemon and sent with the next "on". */
+  private setSwitchOnTime(topic: string, safeDeviceId: string, payload: string, device: Device | undefined): void {
+    const control: Control = device?.family === 'type_dimmer' || device?.family === 'type_hue' ? 'light' : 'switch';
+    const minutes = Number(payload);
+    if (!device || !TIMED.has(device.family) || payload === '' || !Number.isFinite(minutes) || minutes < 0 || minutes > 180) {
+      log.warn(`Ignoring command ${topic} = "${payload}"`);
+      return;
+    }
+    if (!this.opts.controls.has(control)) {
+      log.warn(`Control "${control}" is not enabled, ignoring ${topic}`);
+      return;
+    }
+    this.opts.switchOnTimes?.set(safeDeviceId, Math.round(minutes));
+    log.info(`Switch-on time of ${safeDeviceId}: ${Math.round(minutes)} min`);
+    this.opts.onAccepted?.();
   }
 
   /** A brightness, colour or colour temperature command of this device is waiting or under way. */
@@ -154,13 +191,13 @@ export class CommandHandler {
       let next: Job | undefined = job;
       let last: Job | undefined;
       while (next) {
-        await this.send(next.device, next.command, next.topic, next.expected);
+        await this.send(next);
         last = next;
         next = this.pending.get(key);
         this.pending.delete(key);
         if (next && JSON.stringify(next.command) === JSON.stringify(last.command)) {
           // the waiting value is the one that was just sent (for example on, off, on): nothing left to do
-          this.opts.expectations?.release(next.expected);
+          this.opts.expectations?.release(next.expected, HOLD_MS[next.command.kind]);
           next = undefined;
         }
       }
@@ -169,33 +206,46 @@ export class CommandHandler {
     }
   }
 
-  private async send(device: Device | undefined, command: Command, topic: string, expected: Expected[]): Promise<void> {
+  private async send(job: Job): Promise<void> {
+    const { device, command, topic, expected } = job;
     const started = Date.now();
     try {
       log.info(`Command ${topic}: ${JSON.stringify(command)}`);
-      const ok = await runCommand(this.client, device, command);
+      const ok = await runCommand(this.client, device, command, this.opts.run);
       log.info(`Command ${topic} took ${Date.now() - started} ms`);
-      if (ok) this.opts.expectations?.release(expected, command.kind === 'lock' ? 30_000 : undefined);
-      else {
+      if (!ok) {
         log.warn(`The device did not confirm the command ${topic}`);
         this.opts.expectations?.cancel(expected);
+      } else if (command.kind === 'lock') {
+        // The lock has finished moving: show the result until the panel reports it (it does so with some delay).
+        // If a newer lock command is already shown as moving, its state stays.
+        const current = this.opts.expectations?.holds(expected) ?? false;
+        this.opts.expectations?.cancel(expected);
+        if (current) {
+          const result = lockResult(device, command.action);
+          this.opts.expectations?.expect(result);
+          this.opts.expectations?.release(result, HOLD_MS.lock);
+        }
+      } else {
+        this.opts.expectations?.release(expected, HOLD_MS[command.kind]);
       }
     } catch (e) {
       log.error(`Command ${topic} failed`, (e as Error).message);
       this.opts.expectations?.cancel(expected);
     } finally {
-      this.opts.afterCommand();
+      if (command.kind === 'lock') this.opts.onAccepted?.();
+      this.opts.afterCommand(command);
     }
   }
 
-  /** Wrong codes since the last right one; after five of them disarming is blocked for five minutes. */
+  /** Wrong codes since the last right one; after five of them the alarm commands are blocked for five minutes. */
   private wrongCodes = 0;
   private blockedUntil = 0;
 
   private checkCode(code: string | undefined): void {
     const now = Date.now();
     if (now < this.blockedUntil) {
-      throw new Error(`too many wrong codes, disarming is blocked for another ${Math.ceil((this.blockedUntil - now) / 1000)} s`);
+      throw new Error(`too many wrong codes, the alarm panel is blocked for another ${Math.ceil((this.blockedUntil - now) / 1000)} s`);
     }
     // No code at all is a mistake of the sender (for example an automation), not a guess: it does not count.
     if (code === undefined || code === '') throw new Error('alarm code missing');
@@ -208,40 +258,45 @@ export class CommandHandler {
     if (++this.wrongCodes >= 5) {
       this.wrongCodes = 0;
       this.blockedUntil = now + 5 * 60_000;
-      log.warn('Five wrong alarm codes: disarming is blocked for five minutes');
+      log.warn('Five wrong alarm codes: the alarm panel is blocked for five minutes');
     }
     throw new Error('wrong alarm code');
   }
 
-  private parse(name: string, p: string, device: Device | undefined): { command: Command; control: Control } | undefined {
+  private parse(name: string, p: string, device: Device | undefined, safeDeviceId: string): { command: Command; control: Control } | undefined {
     const num = (): number => {
       const n = Number(p);
       if (p === '' || Number.isNaN(n)) throw new Error(`"${p}" is not a number`);
       return n;
     };
+    // The switch-on time goes with every command that switches the device on.
+    const minutes = this.opts.switchOnTimes?.get(safeDeviceId) || undefined;
     switch (name) {
       case 'power': {
         if (!['ON', 'OFF'].includes(p.toUpperCase())) return undefined;
         const control: Control = device?.family === 'type_dimmer' || device?.family === 'type_hue' ? 'light' : 'switch';
-        return { control, command: { kind: 'power', on: p.toUpperCase() === 'ON' } };
+        const on = p.toUpperCase() === 'ON';
+        return { control, command: on && minutes ? { kind: 'power', on, minutes } : { kind: 'power', on } };
       }
       case 'brightness':
         return { control: 'light', command: { kind: 'brightness', percent: num() } };
       case 'color': {
         const [h, s] = p.split(',').map(Number);
         if (h === undefined || s === undefined || Number.isNaN(h) || Number.isNaN(s)) throw new Error(`"${p}" is not "hue,saturation"`);
-        return { control: 'light', command: { kind: 'color', hue: h, sat: s } };
+        return { control: 'light', command: minutes ? { kind: 'color', hue: h, sat: s, minutes } : { kind: 'color', hue: h, sat: s } };
       }
       case 'colortemp':
-        return { control: 'light', command: { kind: 'colorTemp', kelvin: num() } };
+        return { control: 'light', command: minutes ? { kind: 'colorTemp', kelvin: num(), minutes } : { kind: 'colorTemp', kelvin: num() } };
       case 'shutter':
-        return SHUTTER[p.toUpperCase()] ? { control: 'cover', command: { kind: 'shutter', action: SHUTTER[p.toUpperCase()] } } : undefined;
+        return SHUTTER[p.toUpperCase()] ? { control: 'cover', command: { kind: 'shutter', action: SHUTTER[p.toUpperCase()]! } } : undefined;
       case 'setpoint':
         return { control: 'climate', command: { kind: 'setpoint', celsius: num() } };
+      case 'offset':
+        return { control: 'climate', command: { kind: 'thermoOffset', celsius: num() } };
       case 'thermomode':
-        return Object.hasOwn(THERMO, p) ? { control: 'climate', command: { kind: 'thermoMode', mode: THERMO[p] } } : undefined;
+        return Object.hasOwn(THERMO, p) ? { control: 'climate', command: { kind: 'thermoMode', mode: THERMO[p]! } } : undefined;
       case 'lock':
-        return LOCK[p.toUpperCase()] ? { control: 'lock', command: { kind: 'lock', action: LOCK[p.toUpperCase()] } } : undefined;
+        return LOCK[p.toUpperCase()] ? { control: 'lock', command: { kind: 'lock', action: LOCK[p.toUpperCase()]! } } : undefined;
       case 'ir':
         return { control: 'remote', command: { kind: 'ir', mode: num() } };
       case 'arm1':
@@ -249,7 +304,8 @@ export class CommandHandler {
         const { action, code } = armPayload(p);
         const mode = ARM_MODES[action];
         if (mode === undefined) return undefined;
-        if (mode === 0 && this.opts.alarmCode) this.checkCode(code);
+        // With a code every change of the mode needs it: arming, disarming and the change from one armed mode to another.
+        if (this.opts.alarmCode) this.checkCode(code);
         return { control: 'alarm', command: { kind: 'arm', area: name === 'arm1' ? 1 : 2, mode } };
       }
       default:

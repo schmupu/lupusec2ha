@@ -6,26 +6,23 @@ configuration:
     name: Port
   lupusec_https:
     name: HTTPS verwenden
+    description: "Die Zentrale hat ein eigenes, selbst signiertes Zertifikat; es ist nichts einzurichten. Steht der Port noch auf 80, wird 443 verwendet."
   lupusec_username:
     name: Benutzer
   lupusec_password:
     name: Passwort
   poll_interval:
     name: Abfrageintervall (Sekunden)
+    description: "Standard 1. Eine Abfrage dauert rund 0,2 Sekunden."
   controls:
     name: Steuerbare Entitäten
     description: Leer bedeutet nur lesen. Mögliche Werte sind switch, light, cover, climate, remote (IR-Tasten), lock, alarm. Schloss und Alarm sind sicherheitsrelevant und nicht für Assist oder den HA-MCP freigeben.
-  exec_mode:
-    name: Übertragung von Reglern
-    description: latest sendet sofort und danach nur den neuesten Wert, debounce wartet die Verzögerung nach dem letzten Wert ab.
-  exec_delay_ms:
-    name: Verzögerung für Regler (ms)
   nuki_door_links:
     name: Nuki-Türkontakt-Verknüpfung
     description: "Format Nuki=Türkontakt mit der Seriennummer aus HA (Gerät, Seriennummer), z. B. 1-036-57=1-006-04. Mehrere mit Komma. Die Panel-IDs NK:xxxx=RF:yyyy gehen auch."
   alarm_code:
-    name: Code zum Unscharfschalten (optional)
-    description: Leer heißt kein Code. Mit Code fragt HA beim Unscharfschalten danach, der Daemon prüft ihn. Das ist nicht der Code der Zentrale und schützt nur die Bedienung in HA.
+    name: Code für die Alarmanlage (optional)
+    description: "Leer heißt kein Code. Mit Code fragt HA bei jedem Wechsel danach (scharf, unscharf, anderer Modus), der Daemon prüft ihn. Das ist nicht der Code der Zentrale und schützt nur die Bedienung in HA. Achtung, Apple Home (HomeKit) und Automationen können dann nur noch schalten, wenn sie den Code mitgeben."
   instance:
     name: Instanzname
   log_level:

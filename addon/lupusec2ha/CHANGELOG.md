@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.5.0
+
+Existing entities keep their ids and names; new ones are added. The options `exec_mode` and `exec_delay_ms` are gone (a leftover value is ignored).
+
+**Faster**
+- Commands no longer wait for status requests or for each other: the panel serves several connections at once, so commands run on connections of their own, up to four at a time (commands of one device still one after the other). A Nuki command of 10 to 14 seconds no longer holds up lights and status, and a scene with several lights takes about as long as one light.
+- Poll interval 1 second by default (was 2).
+
+**Safer**
+- A command that could not be started within 10 seconds (a Nuki command: 20) is dropped instead of being carried out late (a door that opens long after the tap).
+- An answer of the panel without the device list counts as a failed poll, no longer as "no devices". A device missing from the lists is removed from Home Assistant after ten minutes (was five publish rounds, which a few slider steps could reach).
+- An entity whose value is missing for a while stays and shows "unknown"; before, the whole device was announced anew, which made Home Assistant forget its settings.
+- The lock shows locking and unlocking while it moves, and the result afterwards, instead of "locked" at the moment of the tap. A Nuki request may take 30 seconds (was 15, with 13.8 measured).
+- `alarm_code`: with a code every change of the mode needs it (arming and changing the armed mode too), without a code nothing changes.
+- A token request that the panel refuses with 401 is repeated once.
+- While the panel does not answer, the pause between tries grows up to 30 seconds; status requests time out after 5 seconds, so "unavailable" shows sooner.
+
+**New**
+- Switch-on time (minutes) for switches, dimmers and Hue lights, as in the ioBroker adapter (`pd`).
+- Temperature offset of a radiator thermostat.
+- Alarm type as text (disabled by default) and connectivity of the Nuki bridge.
+- Link to the panel's web interface on every device; icon and logo for the add-on.
+- With `lupusec_https` and the port left at 80, port 443 is used.
+
+**Removed and repaired**
+- `exec_mode` / `exec_delay_ms` and the `debounce` mode.
+- The slow loop started over at the first device whenever a fast poll finished, and read forms nobody used. It now reads only the thermostat forms, once per round, and starts with the first device list.
+- Brightness and colour are shown for 15 seconds after a command (the panel reports a new brightness only after about 5 seconds).
+- `package-lock.json` is part of the repository, the image is built with `npm ci`.
+
 ## 0.4.6
 
 - Alarm code: commands for the alarm panel are never written to the log, so a wrong or unknown payload cannot leak the code. A missing code no longer counts as a wrong guess. After five wrong codes disarming is blocked for five minutes (it was a sliding minute), and a right code resets the counter. Only strings and numbers are accepted as code.

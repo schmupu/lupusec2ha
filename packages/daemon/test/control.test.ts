@@ -79,14 +79,14 @@ describe('control entities', () => {
     expect(specs.map(s => `${s.component}:${s.key}`)).toEqual(['switch:relay']);
     const msg: any = buildDiscovery(topics, plug, specs);
     expect(msg.components.relay).toMatchObject({
-      platform: 'switch', name: null, command_topic: 'lupusec2ha/lupusec/RF_aa11/cmd/power', state_topic: 'lupusec2ha/lupusec/RF_aa11/state', value_template: '{{ value_json.relay }}',
+      platform: 'switch', name: null, command_topic: 'lupusec2ha/lupusec/RF_aa11/cmd/power', state_topic: 'lupusec2ha/lupusec/RF_aa11/state', value_template: '{{ value_json.relay | default(none) }}',
     });
     expect(buildState(plug, specs)).toEqual({ relay: 'ON' });
   });
 
   it('lights: dimmer with brightness, hue with colour', () => {
     const d: any = buildDiscovery(topics, dimmer, specsFor(dimmer, false, ALL)).components;
-    expect(d.light).toMatchObject({ platform: 'light', brightness_command_topic: expect.stringContaining('/cmd/brightness'), brightness_scale: 100, state_value_template: '{{ value_json.light }}' });
+    expect(d.light).toMatchObject({ platform: 'light', brightness_command_topic: expect.stringContaining('/cmd/brightness'), brightness_scale: 100, state_value_template: '{{ value_json.light | default(none) }}' });
     expect(d.light.hs_command_topic).toBeUndefined();
     expect(buildState(dimmer, specsFor(dimmer, false, ALL))).toEqual({ light: 'ON', level: 60 });
 
@@ -177,12 +177,12 @@ describe('CommandHandler', () => {
     await panel?.close();
   });
 
-  const setup = async (controls: Control[] = ['switch', 'light', 'cover', 'climate'], mode?: 'latest' | 'debounce', extra: Partial<HandlerOptions> = {}) => {
+  const setup = async (controls: Control[] = ['switch', 'light', 'cover', 'climate'], _unused?: undefined, extra: Partial<HandlerOptions> = {}) => {
     panel = await startFakePanel();
     client = new LupusecClient({ host: '127.0.0.1', port: panel.port, username: 'a', password: 'b' });
     const snap: Snapshot = { panel: normalizePanel(f.panelCond), devices: new Map([plug, dimmer, thermo, nuki].map(d => [d.id, d])), timestamp: 0 };
     let after = 0;
-    const handler = new CommandHandler(client, topics, () => snap, { controls: new Set(controls), delayMs: 30, mode, expectations: new Expectations(), afterCommand: () => after++, ...extra });
+    const handler = new CommandHandler(client, topics, () => snap, { controls: new Set(controls), expectations: new Expectations(), afterCommand: () => after++, ...extra });
     return { handler, posts: () => panel.requests.filter(r => r.method === 'POST'), after: () => after };
   };
 
@@ -193,14 +193,6 @@ describe('CommandHandler', () => {
     expect(posts()[0].path).toBe('/action/haExecutePost');
     expect(decodeURIComponent(posts()[0].body)).toBe('exec=a=1&z=12&sw=off&pd=');
     expect(after()).toBe(1);
-  });
-
-  it('debounce mode: only the last slider value is sent', async () => {
-    const { handler, posts } = await setup(undefined, 'debounce');
-    for (const v of ['10', '20', '30']) await handler.handle('lupusec2ha/lupusec/ZS_d1/cmd/brightness', v);
-    await new Promise(r => setTimeout(r, 150));
-    expect(posts()).toHaveLength(1);
-    expect(posts()[0].body).toContain('level=30');
   });
 
   it('latest mode: the first slider value is sent at once, then only the newest one', async () => {
@@ -285,9 +277,13 @@ describe('CommandHandler', () => {
     const arm = 'lupusec2ha/lupusec/panel/cmd/arm1';
     const json = (action: string, code?: string): string => JSON.stringify({ action, code: code ?? null });
 
-    it('arming needs no code, disarming needs the right one', async () => {
+    it('every change needs the right code: arming, changing the armed mode and disarming', async () => {
       const { handler, posts } = await setup(['alarm'], undefined, { alarmCode: '1234' });
+      await handler.handle(arm, 'ARM_AWAY'); // plain payload: no code
       await handler.handle(arm, json('ARM_AWAY'));
+      await handler.handle(arm, json('ARM_HOME', '1111'));
+      expect(posts()).toHaveLength(0);
+      await handler.handle(arm, json('ARM_AWAY', '1234'));
       expect(posts()).toHaveLength(1);
       await handler.handle(arm, 'DISARM'); // plain payload: no code
       await handler.handle(arm, json('DISARM'));
@@ -362,13 +358,14 @@ describe('CommandHandler', () => {
       expect(posts()).toHaveLength(1);
     });
 
-    it('discovery asks for the code only when disarming', () => {
+    it('discovery asks for the code for arming and disarming', () => {
       const panel = panelAsDevice(normalizePanel(f.panelCond));
       const alarm = panelSpecs(panel, false, ALL).filter(s => s.component === 'alarm_control_panel');
       const plain: any = (buildDiscovery(topics, panel, alarm).components as any).arm1;
       expect(plain.code).toBeUndefined();
       const withCode: any = (buildDiscovery({ ...topics, alarmPin: 'REMOTE_CODE' }, panel, alarm).components as any).arm1;
-      expect(withCode).toMatchObject({ code: 'REMOTE_CODE', code_arm_required: false, code_disarm_required: true });
+      expect(withCode).toMatchObject({ code: 'REMOTE_CODE', code_arm_required: true, code_disarm_required: true });
+      expect(plain).toMatchObject({ code_arm_required: false, code_disarm_required: false });
       expect(withCode.command_template).toContain('tojson');
       expect(JSON.stringify(withCode)).not.toContain('1234');
     });

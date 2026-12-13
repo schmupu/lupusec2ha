@@ -12,8 +12,6 @@ export interface AddonOptions {
   lupusec_password?: string;
   poll_interval?: number;
   controls?: string[];
-  exec_mode?: string;
-  exec_delay_ms?: number;
   nuki_door_links?: string;
   alarm_code?: string;
   instance?: string;
@@ -39,15 +37,14 @@ export function optionsToEnv(o: AddonOptions, service?: MqttService): Record<str
     if (value !== undefined && value !== null && value !== '') env[key] = String(value);
   };
   set('LUPUSEC_HOST', o.lupusec_host);
-  set('LUPUSEC_PORT', o.lupusec_port);
+  // The form always carries a port (80 by default). With HTTPS switched on and the port left at 80, 443 is meant.
+  set('LUPUSEC_PORT', o.lupusec_https && (o.lupusec_port === undefined || o.lupusec_port === 80) ? 443 : o.lupusec_port);
   set('LUPUSEC_HTTPS', o.lupusec_https);
   set('LUPUSEC_USERNAME', o.lupusec_username);
   set('LUPUSEC_PASSWORD', o.lupusec_password);
   set('LUPUSEC_POLL_INTERVAL', o.poll_interval);
   // an empty list means read only, so it is always passed on
   if (o.controls) env.CONTROLS = o.controls.join(',');
-  set('EXEC_MODE', o.exec_mode);
-  set('EXEC_DELAY_MS', o.exec_delay_ms);
   set('NUKI_DOOR_LINKS', o.nuki_door_links);
   set('ALARM_CODE', o.alarm_code);
   set('INSTANCE', o.instance);

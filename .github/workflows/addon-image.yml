@@ -23,7 +23,7 @@ jobs:
             echo "::error::tag $tag does not match the add-on version $addon"
             exit 1
           fi
-      - run: npm install --no-audit --no-fund
+      - run: npm ci --no-audit --no-fund
       - run: npx tsc -b packages/core packages/daemon
       - run: npx vitest run
   image:

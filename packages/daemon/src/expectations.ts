@@ -13,6 +13,8 @@ export interface Expected {
   value: Scalar;
   /** Values this close to the expected one count as confirmed (colour and temperature are converted lossy). */
   tolerance?: number;
+  /** Other values of the panel that confirm the expectation as well (an unlocked door that is open reads "open"). */
+  also?: Scalar[];
 }
 
 interface Item extends Expected {
@@ -32,17 +34,28 @@ export class Expectations {
     for (const e of list) this.items.set(`${e.id}|${e.key}`, { ...e, until: Infinity });
   }
 
-  /** The command is done: keep the values for the hold time, then let the panel decide. */
+  /**
+   * The command is done: keep the values for the hold time, then let the panel decide.
+   * An expectation that a newer command has replaced meanwhile is left alone.
+   */
   release(list: Expected[], holdMs = this.holdMs): void {
     for (const e of list) {
       const item = this.items.get(`${e.id}|${e.key}`);
-      if (item) item.until = this.now() + holdMs;
+      if (item && item.value === e.value) item.until = this.now() + holdMs;
     }
   }
 
-  /** The command failed: forget the expectation. */
+  /** The command failed or is obsolete: forget its expectations (not those of a newer command). */
   cancel(list: Expected[]): void {
-    for (const e of list) this.items.delete(`${e.id}|${e.key}`);
+    for (const e of list) {
+      const k = `${e.id}|${e.key}`;
+      if (this.items.get(k)?.value === e.value) this.items.delete(k);
+    }
+  }
+
+  /** All these expectations are still the current ones (no newer command has replaced them). */
+  holds(list: Expected[]): boolean {
+    return list.every(e => this.items.get(`${e.id}|${e.key}`)?.value === e.value);
   }
 
   get size(): number {
@@ -56,7 +69,7 @@ export class Expectations {
     const panel = { ...snapshot.panel, modes: { ...snapshot.panel.modes } };
     for (const [k, item] of this.items) {
       const real = item.id === PANEL_ID ? panel.modes[item.key === 'mode2' ? 2 : 1] : devices.get(item.id)?.values[item.key];
-      if (real !== undefined && close(real, item.value, item.tolerance)) {
+      if (real !== undefined && (close(real, item.value, item.tolerance) || item.also?.includes(real))) {
         this.items.delete(k); // confirmed
         continue;
       }
@@ -77,6 +90,19 @@ export class Expectations {
 
 function close(a: Scalar, b: Scalar, tolerance = 0): boolean {
   return typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) <= tolerance : a === b;
+}
+
+/**
+ * Stand-ins for the raw lock state while a command is under way (the panel itself knows 0, 1 and 3).
+ * Opening the door shows "unlocking" as well: Home Assistant's HomeKit bridge knows locking and unlocking,
+ * but turns "opening" and "open" into "unknown" in Apple Home.
+ */
+export const NUKI_MOVING = { lock: 101, open: 103, unlock: 103 } as const;
+
+/** The lock state the panel reports once a lock command is done; `open` leaves the state to the panel. */
+export function lockResult(device: Device | undefined, action: 'lock' | 'unlock' | 'open'): Expected[] {
+  if (!device || action === 'open') return [];
+  return action === 'lock' ? [{ id: device.id, key: 'nuki_state', value: 1 }] : [{ id: device.id, key: 'nuki_state', value: 3, also: [0] }];
 }
 
 /** Values a command should produce (what the panel reports once it is done). */
@@ -100,8 +126,11 @@ export function expectedBy(device: Device | undefined, cmd: Command): Expected[]
       return cmd.mode === 'off'
         ? [{ id, key: 'off', value: true }]
         : [{ id, key: 'off', value: false }, { id, key: 'mode', value: cmd.mode === 'auto' ? 1 : 0 }];
+    case 'thermoOffset':
+      return id ? [{ id, key: 'thermo_offset', value: Math.min(2.5, Math.max(-2.5, Math.round(2 * cmd.celsius) / 2)) }] : [];
     case 'lock':
-      return id && cmd.action !== 'open' ? [{ id, key: 'nuki_state', value: cmd.action === 'lock' ? 1 : 3 }] : [];
+      // While the lock moves (the panel answers only when it has finished) the entity shows locking or unlocking.
+      return id ? [{ id, key: 'nuki_state', value: NUKI_MOVING[cmd.action] }] : [];
     case 'arm':
       return [{ id: PANEL_ID, key: `mode${cmd.area}`, value: cmd.mode }];
     default:

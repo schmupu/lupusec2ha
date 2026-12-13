@@ -27,6 +27,8 @@ export function normalizeDevice(raw: RawRow): Device | undefined {
   v.cond_ok = toBool(raw.cond_ok);
   v.status_ex = toBool(raw.status_ex);
   if (raw.alarm_status !== undefined) v.alarm_status_ex = Boolean(raw.alarm_status);
+  // What kind of alarm it is, e.g. "doorbell" for a motion detector that only rings, "none" while there is none.
+  if (typeof raw.alarm_status === 'string') v.alarm_type = alarmType(raw.alarm_status);
   v.bypass = toBool(raw.bypass);
 
   // Human readable status: "{WEB_MSG_DC_CLOSE}" -> "CLOSE"
@@ -102,7 +104,8 @@ export function normalizeDevice(raw: RawRow): Device | undefined {
     case 'type_nuki': {
       // Raw lock state: 1 locked, 3 unlocked (0 "open" is derived from a linked door contact).
       v.nuki_state = toNumber(raw.nuki);
-      // The panel reports no radio signal for the Nuki; it is a bridge device.
+      // The panel reports no radio signal for the Nuki; it is a bridge device. Whether the bridge answers
+      // is found out by the poller (see LupusecClient.nukiBridgeReachable).
       delete v.rssi;
       delete v.reachable;
       break;
@@ -191,6 +194,12 @@ function dimLevel(raw: unknown, status: string | undefined): number | undefined 
   if (level !== undefined && level >= 0) return level;
   const m = /\{WEB_MSG_DIMMER_(?:ON|OFF)\}\s*(\d+)/.exec(status ?? '');
   return m ? Number(m[1]) : undefined;
+}
+
+/** `{WEB_MSG_DOORBELL}` or `DOORBELL` -> `doorbell`; an empty text -> `none`. */
+function alarmType(text: string): string {
+  const m = /\{(?:WEB_MSG_)?(.+?)\}/.exec(text);
+  return (m ? m[1]! : text).trim().toLowerCase().replace(/\s+/g, '_') || 'none';
 }
 
 function parseRssi(value: unknown): number | undefined {

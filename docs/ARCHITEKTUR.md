@@ -1,4 +1,4 @@
-# lupusec2ha – Architektur (Stand v0.4.0, 2026-12-08)
+# lupusec2ha – Architektur (Stand v0.5.0, 2026-12-13)
 
 Ziel: Lupusec-Alarmanlagen (XT1 Plus, XT2, XT2 Plus, XT3) in Home Assistant bringen – mit mehr Geräten und Funktionen als die HA-Core-Integration (`lupupy`: Alarmpanel, Binary-Sensoren Tür/Fenster/Wasser/Rauch, Schalter).
 Basis ist der Code des ioBroker-Adapters `iobroker.lupusec` v2.0.8 (gleicher Autor, MIT).
@@ -31,21 +31,20 @@ lupusec2ha/
 
 ## 3. Lupusec-Protokoll (aus dem Adapter)
 
-- HTTP(S)-Webinterface der Zentrale, Basic Auth, Token über `/action/tokenGet`, wird jede Minute erneuert und nach 401/403 einmal neu geholt.
-- **Nur eine gleichzeitige Verbindung** (Adapter nutzt `maxSockets: 1`). Parallelbetrieb mit ioBroker ist nur kurz möglich.
+- HTTP(S)-Webinterface der Zentrale, Basic Auth, Token über `/action/tokenGet`, wird jede Minute erneuert und nach 401/403 einmal neu geholt. HTTPS geht ohne Einrichtung (eigenes, selbst signiertes Zertifikat der Zentrale, wird nicht geprüft).
+- **Mehrere Verbindungen gleichzeitig sind möglich** (gemessen an der XT2 Plus am 13.12.2026; der Adapter nutzte `maxSockets: 1`, daher die frühere Annahme „nur eine Verbindung“). Der Daemon nutzt eine Verbindung für Statusabfragen und bis zu vier für Befehle, siehe `STEUERUNG.md`.
 - Kein Push, nur Polling.
-- Lesen: `panelCondGet` (Zentrale, Bereiche 1/2), `deviceListGet`, `deviceListPSSGet`, `deviceListUPICGet`; pro Gerät `deviceEditGet`/`...ThermoGet`/`...ShutterGet`/`...MeterGet` (Konfig und Laufzeitdaten für Typen 4, 7, 17, 37, 50, 54, 76, 79, 81 …); `logsGet`.
-- Schreiben: `panelCondPost` (Alarm-Modus je Bereich), `haExecutePost` (Schalter, Dimmer, Hue, Rollladen), `nukiCmd`, `deviceEditThermoPost`, `deviceSwitchDimmerPost`.
+- Lesen: `panelCondGet` (Zentrale, Bereiche 1/2), `deviceListGet`, `deviceListPSSGet`, `deviceListUPICGet`; `deviceEditThermoGet` je Thermostat (Offset); `nukiGet` (Adresse der Nuki-Bridge). Die Edit-Formulare der übrigen Typen (Adapter: 4, 7, 17, 37, 46, 50, 54, 76, 81) enthalten nur Konfiguration, die in der Lupus-App bleibt, und werden nicht mehr gelesen.
+- Schreiben: `panelCondPost` (Alarm-Modus je Bereich), `haExecutePost` (Schalter, Dimmer, Hue, Rollladen), `nukiCmd`, `deviceEditThermoPost`, `deviceSwitchDimmerPost`, `deviceDoUPICPost` (IR).
 - Der Adapter prüft alle 10 s per TCP, ob die Zentrale erreichbar ist.
 
 ## 4. Polling-Strategie (Verbesserung gegenüber dem Adapter)
 
-- Eine Verbindung, Requests strikt seriell.
-- Schnelle Schleife (Standard 2 s, einstellbar): `panelCondGet` + die drei Geräte-Listen.
-- Langsame Schleife (Standard 60 s): Konfigabfragen pro Gerät.
-- Typen mit Laufzeitdaten im Edit-Endpunkt (Thermostat 79, Rollladen 76, Zähler 50, Raumsensor 54): mittlere Frequenz (Standard 10 s).
-- Nach jedem Schreibbefehl sofortiger Refresh des betroffenen Geräts.
-- Exponentielles Backoff bei Fehlern; Verfügbarkeit der Zentrale als `availability` für alle Entitäten.
+- Statusabfragen strikt seriell auf einer Verbindung, Befehle daneben auf eigenen.
+- Schnelle Schleife (Standard 1 s, einstellbar): `panelCondGet` + die drei Geräte-Listen, nacheinander; der erste Fehler beendet die Runde. Eine Antwort ohne Geräteliste ist ein Fehler, kein leeres System.
+- Langsame Schleife (60 s, erste Runde direkt nach der ersten Geräteliste): Thermostat-Formulare (Offset) und Erreichbarkeit der Nuki-Bridge (TCP-Verbindungstest auf die Adresse aus `nukiGet`).
+- Nach jedem Schreibbefehl zwei Abfragen (nach 1 s und 4 s, gezählt ab dem letzten Befehl); nach einer Offset-Änderung zusätzlich das Thermostat-Formular.
+- Bei Fehlern wächst die Pause zwischen den Versuchen bis 30 s; Statusabfragen laufen nach 5 s in den Timeout. Nach drei Fehlrunden gilt die Zentrale als nicht erreichbar (`availability` aller Entitäten).
 - Entitäten nur veröffentlichen, wenn sich der Wert ändert (Diffing), States `retain: true`.
 
 ## 5. Mapping Lupusec-Typ → Home Assistant
@@ -73,7 +72,7 @@ Testsystem: XT2 Plus, 61 Geräte. Spalte „Test": ✔ = am Testsystem vorhanden
 | 66 | Dimmer | `light` (brightness) | ✔ (3) |
 | 74 | Hue | `light` (brightness, hs, color_temp) | ✔ (6) |
 | 76 | Rollladenrelais | `cover` (open/close/stop) | ✔ (1) |
-| 79 | Heizkörperthermostat | `climate` (+ Ventil, Offset) | ✔ (1) |
+| 79 | Heizkörperthermostat | `climate` (+ Ventil, Offset als `number`) | ✔ (1) |
 | 57 | Nuki | `lock` | ✔ (1) |
 | 22 / 23 / 45 / 46 | Statusanzeige / Sirenen | nur Diagnose-Entitäten | ✔ (1+4) / – |
 | 26 | Repeater | nur Diagnose-Entitäten | – |
@@ -93,6 +92,7 @@ Gemeinsame Diagnose-Entitäten je Gerät (`entity_category: diagnostic`): Batter
 ### Später (nicht v1)
 
 - Bypass je Sensor als `switch` (entity_category `config`).
+- Rollladen-Position (der Adapter setzt `level` über `deviceSwitchDimmerPost`; ohne Testgerät und ohne gesicherte Richtung nicht umgesetzt).
 - Alarm-Log als `event`-Entität (`logsGet`).
 - Tasten von Smart Switch/Keypad als `event`.
 
@@ -105,8 +105,8 @@ Umsetzung:
 - `lock`-Entität mit `payload_lock`, `payload_unlock`, `payload_open`.
 - Optional `nuki.door_sensor: <Geräte-ID>`: dann meldet der Lock „open", wenn entsperrt und Kontakt offen. Ohne Angabe nur locked/unlocked.
 - Später: Auswahl des Türkontakts als `select`-Entität in HA.
-- Befehle laufen über eine Queue mit Retry (bis zu 10 Versuche im Sekundentakt). Der Lock zeigt `locking`/`unlocking` und nach dem letzten Fehlversuch `jammed`.
-- Erreichbarkeit des Nuki (`reachable`) steuert `availability`.
+- Befehle werden wiederholt, solange die Zentrale nicht `result=1` meldet (höchstens 10 Versuche und 30 s). Der Lock zeigt `locking`/`unlocking`, solange das Schloss läuft; `jammed` wird nicht gesetzt.
+- Erreichbarkeit der Nuki-Bridge als Diagnose-Entität `connectivity` (keine Auswirkung auf `availability`).
 
 ## 7. MQTT-Schema
 
@@ -131,7 +131,9 @@ Schichten: `core` (neutrales Gerätemodell mit allen Rohdaten) → deklarative M
 - Geräteinfo statt Entitäten: `model` = Typname, `identifiers` = Geräte-ID, `name` aus der Lupus-App, `via_device` = Zentrale.
 - Unbekannte Typen: nur Diagnose-Entitäten, kein Roh-Dump.
 - Option `expose_diagnostics` (Standard: true) schaltet die Diagnose-Entitäten ab.
-- Entfernen eines Geräts: leere Nachricht auf dem Config-Topic. `unique_id`s müssen über Updates stabil bleiben.
+- Entfernen eines Geräts: leere Nachricht auf dem Config-Topic, erst wenn es zehn Minuten lang in den Listen der Zentrale fehlt. `unique_id`s müssen über Updates stabil bleiben.
+- Eine einmal angemeldete Entität bleibt, auch wenn ihr Wert vorübergehend fehlt (HA zeigt „unbekannt“). Das Config-Topic wird nur geleert und neu gesendet, wenn es eine Entität gar nicht mehr gibt (z. B. Freigabe abgeschaltet), denn das Leeren löscht in HA das Gerät samt Einstellungen.
+- Geräteinfo `configuration_url`: Link zur Weboberfläche der Zentrale.
 
 ## 8. Konfiguration
 
@@ -144,7 +146,7 @@ lupusec:
   https: false
   username: admin
   password: ...              # nie als HA-Entität
-  poll_interval: 2           # Sekunden
+  poll_interval: 1           # Sekunden
 mqtt:
   host: core-mosquitto       # im Add-on automatisch über den Supervisor
   port: 1883

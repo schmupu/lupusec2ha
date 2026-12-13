@@ -8,6 +8,8 @@ export interface TopicConfig {
   version: string;
   /** Set when an alarm code is configured (see `CmdTopics.alarmPin`). */
   alarmPin?: 'REMOTE_CODE' | 'REMOTE_CODE_TEXT';
+  /** Address of the panel's web interface; Home Assistant shows it as "Visit" link on every device. */
+  panelUrl?: string;
 }
 
 /** `RF:025b2510` -> `RF_025b2510` (safe for topics and object ids). */
@@ -22,6 +24,7 @@ export const configTopic = (c: TopicConfig, deviceId: string): string => `${c.di
 
 export const cmdTopic = (c: TopicConfig, deviceId: string, name: string): string => `${c.baseTopic}/${c.instance}/${safeId(deviceId)}/cmd/${name}`;
 export const cmdSubscription = (c: TopicConfig): string => `${c.baseTopic}/${c.instance}/+/cmd/+`;
+export const stateSubscription = (c: TopicConfig): string => `${c.baseTopic}/${c.instance}/+/state`;
 
 /** `lupusec2ha/<instance>/<safeId>/cmd/<name>` -> { safeId, name } */
 export function parseCmdTopic(c: TopicConfig, topic: string): { safeId: string; name: string } | undefined {
@@ -32,7 +35,7 @@ export function parseCmdTopic(c: TopicConfig, topic: string): { safeId: string; 
 }
 
 /** Components whose current state is read with `value_template` (light uses `state_value_template`). */
-const TEMPLATED = new Set(['binary_sensor', 'sensor', 'switch', 'lock', 'alarm_control_panel']);
+const TEMPLATED = new Set(['binary_sensor', 'sensor', 'switch', 'lock', 'alarm_control_panel', 'number']);
 
 /** Device-based discovery payload (one message per device, several components). */
 export function buildDiscovery(c: TopicConfig, device: Device, specs: EntitySpec[]): Record<string, unknown> {
@@ -48,8 +51,9 @@ export function buildDiscovery(c: TopicConfig, device: Device, specs: EntitySpec
     };
     // The state topic is set per component (not shared) because covers have no state topic.
     if (s.component !== 'cover' && s.component !== 'button') comp.state_topic = state;
-    if (TEMPLATED.has(s.component)) comp.value_template = `{{ value_json.${s.key} }}`;
-    if (s.component === 'light') comp.state_value_template = `{{ value_json.${s.key} }}`;
+    // A value that is missing for the moment gives "None", which Home Assistant takes as "unknown".
+    if (TEMPLATED.has(s.component)) comp.value_template = `{{ value_json.${s.key} | default(none) }}`;
+    if (s.component === 'light') comp.state_value_template = `{{ value_json.${s.key} | default(none) }}`;
     if (s.deviceClass) comp.device_class = s.deviceClass;
     if (s.unit) comp.unit_of_measurement = s.unit;
     if (s.stateClass) comp.state_class = s.stateClass;
@@ -72,6 +76,7 @@ export function buildDiscovery(c: TopicConfig, device: Device, specs: EntitySpec
     manufacturer: 'Lupus Electronic',
     model: device.typeName,
   };
+  if (c.panelUrl) dev.configuration_url = c.panelUrl;
   if (!isPanel) {
     dev.serial_number = device.id;
     if (device.panelId !== device.id) dev.hw_version = device.panelId;

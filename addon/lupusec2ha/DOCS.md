@@ -5,28 +5,37 @@ Connects a Lupusec alarm system (XT1 Plus, XT2, XT2 Plus, XT3) to Home Assistant
 ## Before you start
 
 1. Install and start an MQTT broker (for example the Mosquitto add-on) and the MQTT integration.
-2. Stop every other client of the panel. It accepts only **one web session at a time**: the ioBroker lupusec adapter, lupusec2mqtt and the Lupus app's web view must not run in parallel.
+2. Stop the ioBroker lupusec adapter and lupusec2mqtt if you used them. The panel does serve several connections at once (measured on an XT2 Plus), but every client polls it once a second or more, and two bridges that switch the same devices get in each other's way.
 
 ## Options
 
 | Option | Meaning |
 |---|---|
-| `lupusec_host`, `lupusec_port`, `lupusec_https` | address of the panel (use its IP address, not a name that goes through a reverse proxy) |
+| `lupusec_host`, `lupusec_port`, `lupusec_https` | address of the panel (use its IP address, not a name that goes through a reverse proxy). `lupusec_https` works out of the box: the panel brings its own certificate, and with the port left at 80 port 443 is used |
 | `lupusec_username`, `lupusec_password` | login of the web interface |
-| `poll_interval` | seconds between polls (default 2) |
+| `poll_interval` | seconds between polls (default 1; one poll takes about 0.2 s) |
 | `controls` | entity types that may send commands: `switch`, `light`, `cover`, `climate`, `lock`, `alarm`, `remote` (IR remote buttons). An empty list means read only |
-| `exec_mode` | `latest` (default): sliders (brightness, colour, setpoint) are sent at once and, while one is under way, only the newest value is kept; `debounce`: wait `exec_delay_ms` after the last value (behaviour up to 0.4.0) |
-| `exec_delay_ms` | wait before brightness, colour and setpoint commands, so quick changes merge (default 300) |
-| `nuki_door_links` | optional, links a Nuki to a door contact for the state "open": `<Nuki>=<door contact>`, several separated by comma. Use the serial numbers shown on the devices in Home Assistant, for example `1-036-57=1-006-04` (panel ids like `NK:xxxx=RF:yyyy` work too) |
-| `alarm_code` | optional code for disarming. Home Assistant asks for it when you disarm, the daemon checks it. It is your own code, not the one of the panel (the panel cannot check one through its interface), and it only protects the operation in Home Assistant |
+| `nuki_door_links` | optional (note: Home Assistant's HomeKit bridge shows a lock in the state "open" as "unknown" in Apple Home), links a Nuki to a door contact for the state "open": `<Nuki>=<door contact>`, several separated by comma. Use the serial numbers shown on the devices in Home Assistant, for example `1-036-57=1-006-04` (panel ids like `NK:xxxx=RF:yyyy` work too) |
+| `alarm_code` | optional code for the alarm panel. With a code Home Assistant asks for it at every change of the mode (arming, disarming, switching from one armed mode to another) and the daemon checks it; without one nothing asks. It is your own code, not the one of the panel (the panel cannot check one through its interface), and it only protects the operation in Home Assistant. Whatever switches the panel through Home Assistant has to pass the code then: automations with `code:`, the HomeKit bridge only through its YAML option `entity_config` → `code` |
 | `instance` | part of the entity ids, change only if you run two panels |
 | `mqtt_*` | only if you do not use the MQTT service of the Supervisor |
 
 ## Security
 
-`lock` and `alarm` are off by default. If you enable them, do not expose these entities to Assist or the HA MCP server, otherwise a voice command or an agent can open the door or disarm the alarm. An `alarm_code` helps against a mistaken tap or an automation, but whoever can publish to the command topics (`lupusec2ha/<instance>/<device>/cmd/...`) on the broker can still send a command. The code travels in plain text in the command message, so everyone who may read these topics sees it. Allow reading and writing of `lupusec2ha/#` only to your own clients, and use TLS if the broker is not on the same machine. The code protects only disarming: arming and switching to another arm mode need no code. Use six or more characters, because five wrong codes block disarming for five minutes, which is a limit and not a lock. Write a code that starts with zero as text.
+`lock` and `alarm` are off by default. If you enable them, do not expose these entities to Assist or the HA MCP server, otherwise a voice command or an agent can open the door or disarm the alarm. An `alarm_code` helps against a mistaken tap or a stray automation, but whoever can publish to the command topics (`lupusec2ha/<instance>/<device>/cmd/...`) on the broker can still send a command. The code travels in plain text in the command message, so everyone who may read these topics sees it. Allow reading and writing of `lupusec2ha/#` only to your own clients, and use TLS if the broker is not on the same machine. With a code every change needs it. Use six or more characters, because five wrong codes block the alarm commands for five minutes, which is a limit and not a lock. Write a code that starts with zero as text.
 
-The panel's web interface is reached without a certificate check when `lupusec_https` is on, because the panel uses a self-signed certificate.
+With `lupusec_https` the connection to the panel is encrypted, so the password of the panel no longer crosses your network in plain text. The certificate is not checked, because the panel uses a self-signed one: this protects against listening in, not against a device that pretends to be the panel.
+
+## What you get besides the devices
+
+- **Switch-on time** (number, in minutes) on every switch, dimmer and Hue light: with a value above 0 the device switches off by itself that long after it was switched on through Home Assistant. 0 means it stays on.
+- **Temperature offset** (number) on a radiator thermostat.
+- **Alarm type** (sensor, disabled by default) on detectors: the kind of alarm as text, for example `doorbell` for a motion detector that only rings.
+- **Connectivity** of a Nuki: whether the Nuki bridge the panel uses answers.
+- The lock shows *locking* and *unlocking* while it moves; a Nuki command takes 10 to 14 seconds.
+- Every device page has a *Visit* link to the web interface of the panel.
+
+A device that vanishes from the panel is removed from Home Assistant after ten minutes, not at once.
 
 ## Support
 

@@ -99,16 +99,17 @@ describe('Poller', () => {
     expect(panel.requests.filter(r => r.path === '/action/panelCondGet')).toHaveLength(2);
   });
 
-  it('merges edit-form data in the slow loop', async () => {
+  it('reads no edit forms of devices whose form is not used', async () => {
     const poller = new Poller(client, { fastMs: 30, slowMs: 30 });
     poller.start();
     await new Promise(r => setTimeout(r, 400));
     poller.stop();
-    expect(panel.requests.some(r => r.path === '/action/deviceEditGet')).toBe(true);
+    // only the thermostat's form is read (its temperature offset); the test panel has no thermostat
+    expect(panel.requests.some(r => r.path === '/action/deviceEditGet')).toBe(false);
   });
 
   it('goes offline after repeated failures and recovers', async () => {
-    const poller = new Poller(client, { fastMs: 20, offlineAfterFailures: 2 });
+    const poller = new Poller(client, { fastMs: 20, offlineAfterFailures: 2, maxBackoffMs: 40 });
     poller.on('error', () => {});
     const events: boolean[] = [];
     poller.on('online', v => events.push(v));

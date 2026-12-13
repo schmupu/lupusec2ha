@@ -36,7 +36,7 @@ describe('mapping', () => {
   it('maps a door contact to an opening sensor plus diagnostics', () => {
     const d = normalizeDevice(f.contactOpen)!;
     const keys = specsFor(d, true).map(s => s.key);
-    expect(keys).toEqual(['contact', 'alarm', 'battery', 'tamper', 'connectivity', 'signal', 'condition']);
+    expect(keys).toEqual(['contact', 'alarm', 'alarm_type', 'battery', 'tamper', 'connectivity', 'signal', 'condition']);
     expect(buildState(d, specsFor(d, true))).toMatchObject({ contact: 'ON', battery: 'OFF', tamper: 'OFF', connectivity: 'ON', signal: 9 });
   });
 
@@ -64,6 +64,10 @@ describe('mapping', () => {
   it('maps sirens and smart switches to an alarm flag and the thermostat mode', () => {
     const siren = normalizeDevice({ sid: 'ZS:63', type: 23, name: 'Sirene', alarm_status: '', battery_ok: 1, rssi: '{WEB_MSG_STRONG} 9' })!;
     expect(buildState(siren, specsFor(siren, false))).toEqual({ alarm: 'OFF' });
+    // the kind of alarm is a diagnostic value
+    expect(buildState(siren, specsFor(siren, true))).toMatchObject({ alarm: 'OFF', alarm_type: 'none' });
+    const ringing = normalizeDevice({ ...f.doorbell })!;
+    expect(buildState(ringing, specsFor(ringing, true))).toMatchObject({ alarm: 'ON', alarm_type: 'doorbell' });
     const thermo = normalizeDevice(f.thermostat)!;
     expect(buildState(thermo, specsFor(thermo, false)).mode).toBe('manual');
   });
@@ -89,7 +93,7 @@ describe('discovery', () => {
     expect(msg.origin.name).toBe('lupusec2ha');
     expect(msg.components.contact.state_topic).toBe('lupusec2ha/lupusec/RF_025b2510/state');
     expect(msg.availability).toEqual([{ topic: 'lupusec2ha/lupusec/status' }]);
-    expect(msg.components.contact).toMatchObject({ platform: 'binary_sensor', device_class: 'opening', unique_id: 'lupusec2ha_lupusec_RF_025b2510_contact', value_template: '{{ value_json.contact }}' });
+    expect(msg.components.contact).toMatchObject({ platform: 'binary_sensor', device_class: 'opening', unique_id: 'lupusec2ha_lupusec_RF_025b2510_contact', value_template: '{{ value_json.contact | default(none) }}' });
     expect(msg.components.signal).toMatchObject({ entity_category: 'diagnostic', enabled_by_default: false });
     expect(msg.components.battery.entity_category).toBe('diagnostic');
   });
@@ -130,28 +134,75 @@ describe('Publisher', () => {
     expect(mq.count(configTopic(topics, 'RF:025b2510'))).toBe(2);
   });
 
-  it('clears the old discovery message when entities of a device disappear', async () => {
+  it('keeps an entity whose value is missing for a while instead of announcing the device anew', async () => {
     const mq = new FakeMqtt();
     const pub = new Publisher(mq, topics, true);
     await pub.handle(snapshot(f.contactClosed));
     const cfg = configTopic(topics, 'RF:025b2510');
+    const st = stateTopic(topics, 'RF:025b2510');
     const { battery_ok, ...withoutBattery } = f.contactClosed;
     await pub.handle(snapshot(withoutBattery));
-    const payloads = mq.messages.filter(m => m.topic === cfg).map(m => m.payload);
-    expect(payloads).toHaveLength(3);
-    expect(payloads[1]).toBe('');
-    expect(payloads[2]).not.toBe('');
+    // the device is not cleared (that would delete it in Home Assistant with all its settings) ...
+    expect(mq.messages.filter(m => m.topic === cfg).map(m => m.payload)).toHaveLength(1);
+    // ... the value is just left out, which the value template turns into "unknown"
+    expect(JSON.parse(mq.last(st)!.payload).battery).toBeUndefined();
+    expect(JSON.parse(mq.last(cfg)!.payload).components.battery.value_template).toContain('default(none)');
+    await pub.handle(snapshot(f.contactClosed));
+    expect(mq.count(cfg)).toBe(1);
+    expect(JSON.parse(mq.last(st)!.payload).battery).toBe('OFF');
   });
 
-  it('removes a device after it was missing for several snapshots', async () => {
+  it('keeps the entities of an earlier run (retained discovery) as well', async () => {
     const mq = new FakeMqtt();
+    const first = new Publisher(mq, topics, true);
+    await first.handle(snapshot(f.contactClosed));
+    const cfg = configTopic(topics, 'RF:025b2510');
     const pub = new Publisher(mq, topics, true);
+    pub.learn(cfg, mq.last(cfg)!.payload);
+    const { battery_ok, ...withoutBattery } = f.contactClosed;
+    await pub.handle(snapshot(withoutBattery));
+    expect(mq.messages.filter(m => m.topic === cfg).some(m => m.payload === '')).toBe(false);
+    expect(Object.keys(JSON.parse(mq.last(cfg)!.payload).components)).toContain('battery');
+  });
+
+  it('clears the old discovery message when an entity no longer exists at all (a control was switched off)', async () => {
+    const mq = new FakeMqtt();
+    const plug = { id: 'RF:aa11', type: 24, name: 'Steckdose', area: 1, zone: 12, status: '{WEB_MSG_PSS_ON}' };
+    const cfg = configTopic(topics, 'RF:aa11');
+    await new Publisher(mq, topics, false, new Set(['switch'])).handle(snapshot(plug));
+    const pub = new Publisher(mq, topics, false, new Set());
+    pub.learn(cfg, mq.last(cfg)!.payload);
+    mq.messages.length = 0;
+    await pub.handle(snapshot(plug));
+    const payloads = mq.messages.filter(m => m.topic === cfg).map(m => m.payload);
+    expect(payloads[0]).toBe('');
+    expect(Object.keys(JSON.parse(payloads[1]!).components)).toEqual(['switch']);
+  });
+
+  it('removes a device only after it was missing from the polls for ten minutes', async () => {
+    const mq = new FakeMqtt();
+    let now = 0;
+    const pub = new Publisher(mq, topics, true, new Set(), () => now);
     await pub.handle(snapshot(f.contactClosed, f.roomSensor));
     const cfg = configTopic(topics, 'ZS:0eed01');
-    for (let i = 0; i < 4; i++) await pub.handle(snapshot(f.contactClosed));
+    for (let i = 0; i < 50; i++) await pub.handle(snapshot(f.contactClosed));
+    now = 9 * 60_000;
+    await pub.handle(snapshot(f.contactClosed));
     expect(mq.last(cfg)!.payload).not.toBe('');
+    now = 10 * 60_000 + 1;
     await pub.handle(snapshot(f.contactClosed));
     expect(mq.last(cfg)!.payload).toBe('');
+  });
+
+  it('does not count publish rounds after commands as missing polls', async () => {
+    const mq = new FakeMqtt();
+    let now = 0;
+    const pub = new Publisher(mq, topics, true, new Set(), () => now);
+    await pub.handle(snapshot(f.contactClosed, f.roomSensor));
+    now = 60 * 60_000;
+    for (let i = 0; i < 20; i++) await pub.handle(snapshot(f.contactClosed), false);
+    await pub.republishAll();
+    expect(mq.last(configTopic(topics, 'ZS:0eed01'))!.payload).not.toBe('');
   });
 
   it('tolerates a device flapping in and out', async () => {
@@ -187,7 +238,7 @@ describe('config', () => {
   const base = { LUPUSEC_HOST: '192.168.1.5', LUPUSEC_PASSWORD: 'pw' };
   it('reads environment variables and applies defaults', () => {
     const c = loadConfig({ ...base, MQTT_HOST: 'broker', NUKI_DOOR_LINKS: 'NK:1=RF:2, NK:3=RF:4' });
-    expect(c.lupusec).toMatchObject({ host: '192.168.1.5', port: 80, https: false, username: 'admin', pollInterval: 2 });
+    expect(c.lupusec).toMatchObject({ host: '192.168.1.5', port: 80, https: false, username: 'admin', pollInterval: 1 });
     expect(c.mqtt).toMatchObject({ url: 'mqtt://broker:1883', baseTopic: 'lupusec2ha', discoveryPrefix: 'homeassistant' });
     expect(c.nukiDoorLinks).toEqual({ 'NK:1': 'RF:2', 'NK:3': 'RF:4' });
     expect(c.exposeDiagnostics).toBe(true);

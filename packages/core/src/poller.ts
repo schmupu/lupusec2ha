@@ -6,16 +6,23 @@ import type { Device, RawRow, Snapshot } from './types.js';
 export interface PollerOptions {
   /** Interval of the fast loop (panel + device lists) in ms. */
   fastMs?: number;
-  /** Interval of the slow loop (per-device edit forms) in ms. */
+  /** Interval of the slow loop (edit forms of thermostats, Nuki bridge) in ms. */
   slowMs?: number;
   /** Nuki id -> door contact id. */
   nukiDoorLinks?: Record<string, string>;
   /** After this many failed cycles in a row the panel is reported offline. */
   offlineAfterFailures?: number;
+  /** Longest pause between two tries while the panel does not answer, in ms. */
+  maxBackoffMs?: number;
 }
 
-/** Device types whose edit form carries configuration/run-time data that is merged into the device. */
-const EDIT_TYPES = new Set([4, 7, 17, 37, 46, 50, 54, 76, 79, 81]);
+/**
+ * Device types whose edit form carries data that is used: the thermostat's temperature offset.
+ * (iobroker.lupusec also read the forms of contacts, keypads and others for their writable configuration;
+ * that configuration stays in the Lupus app.)
+ */
+const EDIT_TYPES = new Set([79]);
+const NUKI_TYPE = 57;
 
 export interface PollerEvents {
   snapshot: [Snapshot];
@@ -31,6 +38,7 @@ export class Poller extends EventEmitter<PollerEvents> {
   private online = false;
   private rows = new Map<string, RawRow>();
   private edits = new Map<string, RawRow>();
+  private nukiReachable?: boolean;
   private lastSnapshot?: Snapshot;
 
   constructor(
@@ -73,15 +81,30 @@ export class Poller extends EventEmitter<PollerEvents> {
     await this.followUp;
   }
 
+  /** Read the edit forms once, right now (after a command that changes a value kept there), then the fast data. */
+  async refreshEdits(): Promise<void> {
+    await this.readEdits();
+    await this.refresh();
+  }
+
   private async fastLoop(): Promise<void> {
     if (!this.running) return;
     await this.fastCycle();
-    if (this.running) this.fastTimer = setTimeout(() => void this.fastLoop(), this.opts.fastMs ?? 2000);
+    if (!this.running) return;
+    // While the panel does not answer the pause grows, so a dead panel is not hammered.
+    const fast = this.opts.fastMs ?? 1000;
+    const pause = this.failures === 0 ? fast : Math.min(fast * 2 ** Math.min(this.failures, 10), Math.max(fast, this.opts.maxBackoffMs ?? 30_000));
+    this.fastTimer = setTimeout(() => void this.fastLoop(), pause);
   }
 
   private async slowLoop(): Promise<void> {
     if (!this.running) return;
-    if (this.online) await this.slowCycle();
+    // Wait for the first device list, then read the forms at once instead of one interval later.
+    if (!this.online || this.rows.size === 0) {
+      this.slowTimer = setTimeout(() => void this.slowLoop(), 100);
+      return;
+    }
+    await this.slowCycle();
     if (this.running) this.slowTimer = setTimeout(() => void this.slowLoop(), this.opts.slowMs ?? 60_000);
   }
 
@@ -98,13 +121,16 @@ export class Poller extends EventEmitter<PollerEvents> {
 
   private async readFast(): Promise<void> {
     try {
-      const [panelRaw, deviceRows] = await Promise.all([this.client.panelCond(), this.client.deviceRows()]);
-      this.rows.clear();
+      // One after the other: the first request that fails ends the cycle, the others are not tried.
+      const panelRaw = await this.client.panelCond();
+      const deviceRows = await this.client.deviceRows();
+      const rows = new Map<string, RawRow>();
       for (const row of deviceRows) {
         const id = String(row.id ?? row.sid ?? '');
         // The same device can appear in several lists (e.g. sensor list and power switch list): merge them.
-        if (id) this.rows.set(id, { ...this.rows.get(id), ...row });
+        if (id) rows.set(id, { ...rows.get(id), ...row });
       }
+      this.rows = rows;
       this.failures = 0;
       this.setOnline(true);
       this.lastSnapshot = this.buildSnapshot(normalizePanel(panelRaw));
@@ -118,13 +144,24 @@ export class Poller extends EventEmitter<PollerEvents> {
   }
 
   private async slowCycle(): Promise<void> {
-    for (const [id, row] of this.rows) {
+    await this.readEdits();
+    if (!this.running) return;
+    if (![...this.rows.values()].some(row => Number(row.type ?? row.stype) === NUKI_TYPE)) return;
+    try {
+      this.nukiReachable = await this.client.nukiBridgeReachable();
+    } catch (err) {
+      if (this.running) this.emitError(err as Error);
+    }
+  }
+
+  private async readEdits(): Promise<void> {
+    // A copy: the fast loop replaces the list while this loop waits for the panel.
+    for (const [id, row] of [...this.rows]) {
       if (!this.running) return;
       const type = Number(row.type ?? row.stype);
       if (!EDIT_TYPES.has(type)) continue;
-      const kind = type === 79 ? 'thermo' : type === 76 ? 'shutter' : type === 50 ? 'meter' : 'ss';
       try {
-        const form = await this.client.deviceEdit(id, kind);
+        const form = await this.client.deviceEdit(id, 'thermo');
         if (form) this.edits.set(id, { ...this.edits.get(id), ...form });
       } catch (err) {
         if (this.running) this.emitError(err as Error);
@@ -141,7 +178,9 @@ export class Poller extends EventEmitter<PollerEvents> {
     const devices = new Map<string, Device>();
     for (const [id, row] of this.rows) {
       const device = normalizeDevice({ ...this.edits.get(id), ...row });
-      if (device) devices.set(id, device);
+      if (!device) continue;
+      if (device.type === NUKI_TYPE && this.nukiReachable !== undefined) device.values.reachable = this.nukiReachable;
+      devices.set(id, device);
     }
     if (this.opts.nukiDoorLinks) applyNukiDoorLink(devices, this.opts.nukiDoorLinks);
     const keyed = rekeyDevices(devices);

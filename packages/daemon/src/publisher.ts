@@ -8,10 +8,16 @@ export interface MqttLike {
   publish(topic: string, payload: string, opts: { retain: boolean; qos: 0 | 1 }): Promise<unknown> | unknown;
 }
 
-const MISSING_BEFORE_REMOVAL = 5;
+/**
+ * A device that is missing from the panel's lists is removed from Home Assistant only after this time, in ms.
+ * Removing it deletes its entities there with everything the user set up for them (names, area, disabled
+ * entities), so a short gap in the panel's answers must never do that.
+ */
+const MISSING_BEFORE_REMOVAL_MS = 10 * 60_000;
 
 export class Publisher {
   private sent = new Map<string, string>();
+  /** When a device was first missing from a poll. */
   private missing = new Map<string, number>();
   private known = new Set<string>();
   /** Component keys last announced per device. */
@@ -28,6 +34,7 @@ export class Publisher {
     private readonly topics: TopicConfig,
     private readonly exposeDiagnostics: boolean,
     private readonly controls: ReadonlySet<Control> = new Set(),
+    private readonly now: () => number = Date.now,
   ) {}
 
   /**
@@ -74,19 +81,23 @@ export class Publisher {
   async republishAll(): Promise<void> {
     this.sent.clear();
     await this.put(statusTopic(this.topics), this.online ? 'online' : 'offline', true);
-    if (this.last) await this.handle(this.last);
+    if (this.last) await this.handle(this.last, false);
   }
 
-  async handle(snapshot: Snapshot): Promise<void> {
+  /**
+   * Publish what changed. `fromPoll`: the snapshot is a fresh answer of the panel (not the same one published
+   * again after a command); only then devices that are missing in it count as missing.
+   */
+  async handle(snapshot: Snapshot, fromPoll = true): Promise<void> {
     this.last = snapshot;
     const seen = new Set<string>();
 
     const panel = panelAsDevice(snapshot.panel);
-    await this.publishDevice(panel, panelSpecs(panel, this.exposeDiagnostics, this.controls));
+    await this.publishDevice(panel, panelSpecs(panel, this.exposeDiagnostics, this.controls, this.announced(PANEL_ID)));
     seen.add(PANEL_ID);
 
     for (const device of snapshot.devices.values()) {
-      const specs = specsFor(device, this.exposeDiagnostics, this.controls);
+      const specs = specsFor(device, this.exposeDiagnostics, this.controls, this.announced(device.id));
       if (specs.length === 0) {
         log.debug(`No entities for ${device.id} (${device.typeName}, family ${device.family})`);
         continue;
@@ -100,10 +111,16 @@ export class Publisher {
         this.missing.delete(id);
         continue;
       }
-      const n = (this.missing.get(id) ?? 0) + 1;
-      this.missing.set(id, n);
-      if (n >= MISSING_BEFORE_REMOVAL) await this.remove(id);
+      if (!fromPoll) continue;
+      const since = this.missing.get(id) ?? this.now();
+      this.missing.set(id, since);
+      if (this.now() - since >= MISSING_BEFORE_REMOVAL_MS) await this.remove(id);
     }
+  }
+
+  /** Entities of a device that were announced before, in this run or (retained) in an earlier one. */
+  private announced(deviceId: string): ReadonlySet<string> | undefined {
+    return this.components.get(deviceId) ?? this.learned.get(configTopic(this.topics, deviceId));
   }
 
   private async publishDevice(device: Parameters<typeof buildState>[0], specs: Parameters<typeof buildState>[1]): Promise<void> {

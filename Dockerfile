@@ -1,9 +1,9 @@
 FROM node:22-alpine AS build
 WORKDIR /app
-COPY package.json tsconfig.base.json ./
+COPY package.json package-lock.json tsconfig.base.json ./
 COPY packages/core/package.json packages/core/
 COPY packages/daemon/package.json packages/daemon/
-RUN npm install --no-audit --no-fund
+RUN npm ci --no-audit --no-fund
 COPY packages packages
 RUN npx tsc -b packages/core packages/daemon && npm prune --omit=dev
 
