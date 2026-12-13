@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.2
+
+- New add-on icon and logo in the usual sizes (128×128 and 250×100 pixels, about 30 KB each instead of 3.5 MB), without any third-party logo.
+
 ## 0.5.1
 
 - Fixed: a tile that jumped back after quick switching. Since 0.5.0 status polls run next to commands; a poll that arrived while "on" was still under way and "off" was already waiting reported the state from before "on", which was taken for the confirmation of "off". The result of "on" then showed through until "off" was finished (seen in Home Assistant and Apple Home as on, off, on, off). While a command is under way nothing the panel reports counts as its confirmation any more.
