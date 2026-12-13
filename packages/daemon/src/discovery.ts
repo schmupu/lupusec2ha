@@ -24,7 +24,6 @@ export const configTopic = (c: TopicConfig, deviceId: string): string => `${c.di
 
 export const cmdTopic = (c: TopicConfig, deviceId: string, name: string): string => `${c.baseTopic}/${c.instance}/${safeId(deviceId)}/cmd/${name}`;
 export const cmdSubscription = (c: TopicConfig): string => `${c.baseTopic}/${c.instance}/+/cmd/+`;
-export const stateSubscription = (c: TopicConfig): string => `${c.baseTopic}/${c.instance}/+/state`;
 
 /** `lupusec2ha/<instance>/<safeId>/cmd/<name>` -> { safeId, name } */
 export function parseCmdTopic(c: TopicConfig, topic: string): { safeId: string; name: string } | undefined {

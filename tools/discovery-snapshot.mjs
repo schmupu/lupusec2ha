@@ -15,7 +15,6 @@ const load = p => import(pathToFileURL(resolve(root, p)).href);
 const core = await load('packages/core/dist/index.js');
 const { Publisher } = await load('packages/daemon/dist/publisher.js');
 const { loadConfig } = await load('packages/daemon/dist/config.js');
-const commands = await load('packages/daemon/dist/commands.js');
 
 const cfg = loadConfig({ ...process.env, MQTT_URL: 'mqtt://unused' });
 const client = new core.LupusecClient({ ...cfg.lupusec });
@@ -26,10 +25,9 @@ const publisher = new Publisher(
   { publish: (topic, payload) => void ((topic.endsWith('/config') ? out.configs : out.states)[topic] = payload) },
   topics, cfg.exposeDiagnostics, new Set(cfg.controls),
 );
-const times = commands.SwitchOnTimes ? new commands.SwitchOnTimes() : undefined;
 let snapshots = 0;
 const errors = [];
-poller.on('snapshot', s => { snapshots++; void publisher.handle(times ? times.apply(s) : s); });
+poller.on('snapshot', s => { snapshots++; void publisher.handle(s); });
 poller.on('error', e => errors.push(e.message));
 poller.start();
 const seconds = Number(process.env.SNAPSHOT_SECONDS ?? 8);

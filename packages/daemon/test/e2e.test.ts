@@ -44,7 +44,7 @@ describe.skipIf(!existsSync(main))('daemon end to end', () => {
     await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
     const url = `mqtt://127.0.0.1:${(server.address() as AddressInfo).port}`;
     client = await mqtt.connectAsync(url);
-    // left over from an "earlier run": a switch-on time, a command (retained by mistake), and a device that no longer exists
+    // left over from an "earlier run": a state with a switch-on time of 0.5.2, a command (retained by mistake), and a device that no longer exists
     await client.publishAsync('lupusec2ha/test/1-012-24/cmd/power', 'ON', { retain: true });
     await client.publishAsync('lupusec2ha/test/1-012-24/state', JSON.stringify({ relay: 'OFF', pd: 30 }), { retain: true });
     await client.publishAsync('homeassistant/device/lupusec2ha_test_9-999-04/config', JSON.stringify({ components: { contact: { state_topic: 'lupusec2ha/test/9-999-04/state' } } }), { retain: true });
@@ -71,7 +71,7 @@ describe.skipIf(!existsSync(main))('daemon end to end', () => {
   it('announces the devices and goes online', async () => {
     await until(() => last('lupusec2ha/test/status') === 'online' && state('1-014-79').offset !== undefined);
     const cfg = JSON.parse(last('homeassistant/device/lupusec2ha_test_1-012-24/config')!);
-    expect(Object.keys(cfg.components)).toEqual(['relay', 'pd']);
+    expect(Object.keys(cfg.components)).toEqual(['relay']);
     expect(cfg.device.configuration_url).toBe(`http://127.0.0.1:${panel.port}`);
     expect(cfg.availability).toEqual([{ topic: 'lupusec2ha/test/status' }]);
     // the thermostat's offset comes from its edit form, read right after the first device list
@@ -80,15 +80,13 @@ describe.skipIf(!existsSync(main))('daemon end to end', () => {
     expect(alarm).toMatchObject({ code: 'REMOTE_CODE', code_arm_required: true, code_disarm_required: true });
   });
 
-  it('takes over the switch-on time of the earlier run, ignores its retained command, and sends the time with "on"', async () => {
-    await until(() => state('1-012-24').pd === 30);
+  it('ignores the retained command of the earlier run', async () => {
+    await until(() => last('lupusec2ha/test/status') === 'online');
     // the retained command of the earlier run was not carried out
     expect(panel.requests.some(r => r.path === '/action/haExecutePost')).toBe(false);
     await client.publishAsync('lupusec2ha/test/1-012-24/cmd/power', 'ON');
     await until(() => panel.requests.some(r => r.path === '/action/haExecutePost'));
-    expect(decodeURIComponent(panel.requests.find(r => r.path === '/action/haExecutePost')!.body)).toBe('exec=a=1&z=12&sw=on&pd=:1800');
-    await client.publishAsync('lupusec2ha/test/1-012-24/cmd/pd', '0');
-    await until(() => state('1-012-24').pd === 0);
+    expect(decodeURIComponent(panel.requests.find(r => r.path === '/action/haExecutePost')!.body)).toBe('exec=a=1&z=12&sw=on&pd=');
   });
 
   it('shows the lock moving, then the result', async () => {

@@ -82,13 +82,6 @@ const RELAY: EntitySpec = {
   key: 'relay', component: 'switch', control: 'switch', name: '', deviceClass: 'outlet', value: val('status_ex'),
   discovery: t => ({ command_topic: t.cmd('power') }),
 };
-/** Switch-on time: with a value above 0 the device switches off by itself that many minutes after it was switched on. */
-const switchOnTime = (control: Control): EntitySpec => ({
-  key: 'pd', component: 'number', control, name: 'Switch-on time', unit: 'min', icon: 'mdi:timer-outline', category: 'config', value: val('pd'),
-  discovery: t => ({ command_topic: t.cmd('pd'), min: 0, max: 180, step: 1, mode: 'box' }),
-});
-const RELAY_TIME = switchOnTime('switch');
-const LIGHT_TIME = switchOnTime('light');
 
 const RELAY_STATE: EntitySpec = { key: 'switch', component: 'binary_sensor', name: 'State', deviceClass: 'power', hiddenBy: 'switch', value: val('status_ex') };
 
@@ -207,12 +200,11 @@ const FAMILY: Record<string, EntitySpec[]> = {
     temperature(),
     { key: 'humidity', component: 'sensor', name: 'Humidity', deviceClass: 'humidity', unit: '%', stateClass: 'measurement', value: val('actual_humidity') },
   ],
-  type_switch: [RELAY, RELAY_STATE, RELAY_TIME],
-  type_pswitch: [RELAY, RELAY_STATE, RELAY_TIME],
+  type_switch: [RELAY, RELAY_STATE],
+  type_pswitch: [RELAY, RELAY_STATE],
   type_switch_power: [
     RELAY,
     RELAY_STATE,
-    RELAY_TIME,
     { key: 'power', component: 'sensor', name: 'Power', deviceClass: 'power', unit: 'W', stateClass: 'measurement', value: val('power') },
     { key: 'energy', component: 'sensor', name: 'Energy', deviceClass: 'energy', unit: 'kWh', stateClass: 'total_increasing', value: val('powertotal') },
   ],
@@ -222,13 +214,11 @@ const FAMILY: Record<string, EntitySpec[]> = {
   ],
   type_dimmer: [
     DIMMER,
-    LIGHT_TIME,
     { key: 'switch', component: 'binary_sensor', name: 'State', deviceClass: 'power', hiddenBy: 'light', value: val('status_ex') },
     { key: 'level', component: 'sensor', name: 'Brightness', unit: '%', icon: 'mdi:brightness-6', stateClass: 'measurement', hiddenBy: 'light', value: val('level') },
   ],
   type_hue: [
     HUE,
-    LIGHT_TIME,
     { key: 'switch', component: 'binary_sensor', name: 'State', deviceClass: 'power', hiddenBy: 'light', value: val('status_ex') },
     { key: 'level', component: 'sensor', name: 'Brightness', unit: '%', icon: 'mdi:brightness-6', stateClass: 'measurement', hiddenBy: 'light', value: val('level') },
   ],

@@ -1,13 +1,13 @@
 import { LupusecClient, Poller, type Command, type Snapshot } from '@lupusec2ha/core';
 import mqtt from 'mqtt';
 import { loadConfig } from './config.js';
-import { CommandHandler, SwitchOnTimes } from './commands.js';
+import { CommandHandler } from './commands.js';
 import { Expectations } from './expectations.js';
-import { cmdSubscription, stateSubscription, statusTopic, type TopicConfig } from './discovery.js';
+import { cmdSubscription, statusTopic, type TopicConfig } from './discovery.js';
 import { log, redactUrl, setLogLevel } from './log.js';
 import { Publisher } from './publisher.js';
 
-const VERSION = '0.5.2';
+const VERSION = '0.5.3';
 
 async function dump(): Promise<void> {
   const cfg = loadConfig();
@@ -75,9 +75,8 @@ async function run(): Promise<void> {
   );
   let latest: Snapshot | undefined;
   const expectations = new Expectations();
-  const switchOnTimes = new SwitchOnTimes();
-  /** What Home Assistant sees: the panel's values, the switch-on times kept here and the values commands are expected to produce. */
-  const view = (s: Snapshot): Snapshot => expectations.apply(switchOnTimes.apply(s));
+  /** What Home Assistant sees: the panel's values and the values commands are expected to produce. */
+  const view = (s: Snapshot): Snapshot => expectations.apply(s);
   let readBack: NodeJS.Timeout[] = [];
   const afterCommand = (command: Command): void => {
     // The panel needs a moment to apply a command, so read back twice, counted from the last command.
@@ -92,7 +91,7 @@ async function run(): Promise<void> {
   const onAccepted = (): void => {
     if (latest) publisher.handle(view(latest), false).catch(e => log.error('publish failed', e));
   };
-  const handler = new CommandHandler(client, topics, () => latest, { controls, alarmCode: cfg.alarmCode, afterCommand, expectations, switchOnTimes, onAccepted });
+  const handler = new CommandHandler(client, topics, () => latest, { controls, alarmCode: cfg.alarmCode, afterCommand, expectations, onAccepted });
 
   mq.on('connect', () => {
     log.info(`MQTT connected to ${redactUrl(cfg.mqtt.url)}`);
@@ -101,21 +100,12 @@ async function run(): Promise<void> {
     if (controls.size) mq.subscribeAsync(cmdSubscription(topics)).catch(failed('the command topics'));
     // Retained discovery of an earlier run: lets the publisher clear entities that no longer exist.
     mq.subscribeAsync(`${cfg.mqtt.discoveryPrefix}/device/+/config`).catch(failed('the retained discovery'));
-    // Retained states of an earlier run: they carry the switch-on times, which the panel does not store.
-    if (!statesRead) mq.subscribeAsync(stateSubscription(topics)).catch(failed('the retained states'));
     void publisher.republishAll().catch(e => log.error('republish failed', e));
   });
   mq.on('error', e => log.error('MQTT error', e.message));
-  let statesRead = false;
-  const statePrefix = `${cfg.mqtt.baseTopic}/${cfg.instance}/`;
   mq.on('message', (topic, payload, packet) => {
     if (topic.startsWith(configPrefix)) {
       publisher.learn(topic, payload.toString());
-      return;
-    }
-    if (topic.startsWith(statePrefix) && topic.endsWith('/state')) {
-      // Only the retained message of an earlier run counts, not the echo of what this run publishes.
-      if (packet.retain && !statesRead) restoreSwitchOnTime(switchOnTimes, topic.slice(statePrefix.length, -'/state'.length), payload.toString());
       return;
     }
     // Retained commands are stale (e.g. from before a restart) and must never be executed.
@@ -139,9 +129,6 @@ async function run(): Promise<void> {
       // Retained discovery messages of an earlier run arrive shortly after the connect; then clear what nobody claimed.
       pruneScheduled = true;
       setTimeout(() => {
-        // The retained states have arrived by now; the echo of the own state messages is not needed.
-        statesRead = true;
-        mq.unsubscribeAsync(stateSubscription(topics)).catch(() => undefined);
         void publisher.pruneOrphans().catch(e => log.error('cleanup failed', e));
       }, 10_000).unref();
     }
@@ -178,16 +165,6 @@ async function run(): Promise<void> {
   };
   process.on('SIGTERM', () => void shutdown());
   process.on('SIGINT', () => void shutdown());
-}
-
-/** `{"pd": 30, ...}` in the retained state of a device -> switch-on time of 30 minutes. */
-function restoreSwitchOnTime(store: SwitchOnTimes, safeDeviceId: string, payload: string): void {
-  try {
-    const pd = (JSON.parse(payload) as { pd?: unknown }).pd;
-    if (typeof pd === 'number') store.restore(safeDeviceId, pd);
-  } catch {
-    // empty or not JSON: nothing to take over
-  }
 }
 
 const main = process.argv[2] === 'dump' ? dump : run;

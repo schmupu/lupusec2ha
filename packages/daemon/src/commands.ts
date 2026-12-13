@@ -16,9 +16,6 @@ const LIGHT_VALUE = new Set(['brightness', 'color', 'colortemp']);
 /** Commands that change continuously (sliders) and ON/OFF: while one is under way only the newest value is kept. */
 const COALESCED = new Set(['brightness', 'color', 'colortemp', 'setpoint', 'offset', 'power']);
 
-/** Devices that can be switched on for a time (`pd` of the panel). */
-const TIMED = new Set(['type_switch', 'type_pswitch', 'type_switch_power', 'type_dimmer', 'type_hue']);
-
 /** How long an expected value is shown after the command is done, in ms, if the panel does not confirm it earlier. */
 const HOLD_MS: Partial<Record<Command['kind'], number>> = {
   // The panel shows a new brightness only about 5 s after the command, "on" through the dimmer after about 7 s.
@@ -36,42 +33,12 @@ interface Job {
   expected: Expected[];
 }
 
-/** Switch-on time in minutes by device id (0 or none: stay on). The panel does not store it, the daemon does. */
-export class SwitchOnTimes {
-  private minutes = new Map<string, number>();
-
-  get(safeDeviceId: string): number {
-    return this.minutes.get(safeDeviceId) ?? 0;
-  }
-
-  set(safeDeviceId: string, minutes: number): void {
-    if (minutes > 0) this.minutes.set(safeDeviceId, minutes);
-    else this.minutes.delete(safeDeviceId);
-  }
-
-  /** Take over a value from an earlier run (retained state), unless one was set since the start. */
-  restore(safeDeviceId: string, minutes: number): void {
-    if (!this.minutes.has(safeDeviceId) && minutes > 0 && minutes <= 180) this.minutes.set(safeDeviceId, minutes);
-  }
-
-  /** A view of the snapshot in which every device that can be timed carries its switch-on time as `pd`. */
-  apply(snapshot: Snapshot): Snapshot {
-    const devices = new Map(snapshot.devices);
-    for (const [id, d] of devices) {
-      if (TIMED.has(d.family)) devices.set(id, { ...d, values: { ...d.values, pd: this.get(safeId(d.id)) } });
-    }
-    return { ...snapshot, devices };
-  }
-}
-
 export interface HandlerOptions {
   controls: ReadonlySet<Control>;
   /** If set, every change of the alarm mode needs this code (sent by Home Assistant with the command). */
   alarmCode?: string;
   /** Values a command should produce are shown until the panel confirms them. */
   expectations?: Expectations;
-  /** Switch-on times set in Home Assistant. */
-  switchOnTimes?: SwitchOnTimes;
   /** Called as soon as a command is accepted or its expected state changes, so that it can be published at once. */
   onAccepted?: () => void;
   /** Called after a command was sent, to read back the new state. */
@@ -98,10 +65,6 @@ export class CommandHandler {
     const t = parseCmdTopic(this.topics, topic);
     if (!t) return;
     const device = [...(this.snapshot()?.devices.values() ?? [])].find(d => safeId(d.id) === t.safeId);
-    if (t.name === 'pd') {
-      this.setSwitchOnTime(topic, t.safeId, payload.trim(), device);
-      return;
-    }
     let parsed: { command: Command; control: Control } | undefined;
     try {
       parsed = this.parse(t.name, payload.trim(), device, t.safeId);
@@ -140,23 +103,6 @@ export class CommandHandler {
 
   stop(): void {
     this.pending.clear();
-  }
-
-  /** The switch-on time is kept in the daemon and sent with the next "on". */
-  private setSwitchOnTime(topic: string, safeDeviceId: string, payload: string, device: Device | undefined): void {
-    const control: Control = device?.family === 'type_dimmer' || device?.family === 'type_hue' ? 'light' : 'switch';
-    const minutes = Number(payload);
-    if (!device || !TIMED.has(device.family) || payload === '' || !Number.isFinite(minutes) || minutes < 0 || minutes > 180) {
-      log.warn(`Ignoring command ${topic} = "${payload}"`);
-      return;
-    }
-    if (!this.opts.controls.has(control)) {
-      log.warn(`Control "${control}" is not enabled, ignoring ${topic}`);
-      return;
-    }
-    this.opts.switchOnTimes?.set(safeDeviceId, Math.round(minutes));
-    log.info(`Switch-on time of ${safeDeviceId}: ${Math.round(minutes)} min`);
-    this.opts.onAccepted?.();
   }
 
   /** A brightness, colour or colour temperature command of this device is waiting or under way. */
@@ -269,24 +215,22 @@ export class CommandHandler {
       if (p === '' || Number.isNaN(n)) throw new Error(`"${p}" is not a number`);
       return n;
     };
-    // The switch-on time goes with every command that switches the device on.
-    const minutes = this.opts.switchOnTimes?.get(safeDeviceId) || undefined;
     switch (name) {
       case 'power': {
         if (!['ON', 'OFF'].includes(p.toUpperCase())) return undefined;
         const control: Control = device?.family === 'type_dimmer' || device?.family === 'type_hue' ? 'light' : 'switch';
         const on = p.toUpperCase() === 'ON';
-        return { control, command: on && minutes ? { kind: 'power', on, minutes } : { kind: 'power', on } };
+        return { control, command: { kind: 'power', on } };
       }
       case 'brightness':
         return { control: 'light', command: { kind: 'brightness', percent: num() } };
       case 'color': {
         const [h, s] = p.split(',').map(Number);
         if (h === undefined || s === undefined || Number.isNaN(h) || Number.isNaN(s)) throw new Error(`"${p}" is not "hue,saturation"`);
-        return { control: 'light', command: minutes ? { kind: 'color', hue: h, sat: s, minutes } : { kind: 'color', hue: h, sat: s } };
+        return { control: 'light', command: { kind: 'color', hue: h, sat: s } };
       }
       case 'colortemp':
-        return { control: 'light', command: minutes ? { kind: 'colorTemp', kelvin: num(), minutes } : { kind: 'colorTemp', kelvin: num() } };
+        return { control: 'light', command: { kind: 'colorTemp', kelvin: num() } };
       case 'shutter':
         return SHUTTER[p.toUpperCase()] ? { control: 'cover', command: { kind: 'shutter', action: SHUTTER[p.toUpperCase()]! } } : undefined;
       case 'setpoint':

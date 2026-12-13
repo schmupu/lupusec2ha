@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.3
+
+- Removed: the "Switch-on time" number entity of switches, dimmers and Hue lights (new in 0.5.0). It confused more than it helped; the same can be done with a Home Assistant automation. The entities disappear from Home Assistant by themselves after the update; nothing else changes.
+
 ## 0.5.2
 
 - New add-on icon and logo in the usual sizes (128×128 and 250×100 pixels, about 30 KB each instead of 3.5 MB), without any third-party logo.

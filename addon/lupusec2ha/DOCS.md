@@ -28,7 +28,6 @@ With `lupusec_https` the connection to the panel is encrypted, so the password o
 
 ## What you get besides the devices
 
-- **Switch-on time** (number, in minutes) on every switch, dimmer and Hue light: with a value above 0 the device switches off by itself that long after it was switched on through Home Assistant. 0 means it stays on.
 - **Temperature offset** (number) on a radiator thermostat.
 - **Alarm type** (sensor, disabled by default) on detectors: the kind of alarm as text, for example `doorbell` for a motion detector that only rings.
 - **Connectivity** of a Nuki: whether the Nuki bridge the panel uses answers.

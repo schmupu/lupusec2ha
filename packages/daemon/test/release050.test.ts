@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { LupusecClient, normalizeDevice, normalizePanel, type Command, type Snapshot } from '@lupusec2ha/core';
-import { CommandHandler, SwitchOnTimes, type HandlerOptions } from '../src/commands.js';
+import { CommandHandler, type HandlerOptions } from '../src/commands.js';
 import { optionsToEnv } from '../src/addon.js';
 import { buildDiscovery, buildState } from '../src/discovery.js';
 import { Expectations } from '../src/expectations.js';
@@ -30,15 +30,14 @@ const setup = async (extra: Partial<HandlerOptions> = {}) => {
   client = new LupusecClient({ host: '127.0.0.1', port: panel.port, username: 'a', password: 'b' });
   const snap: Snapshot = { panel: normalizePanel(f.panelCond), devices: new Map([plug, hue, thermo, nuki, contact].map(d => [d.id, d])), timestamp: 0 };
   const expectations = new Expectations();
-  const switchOnTimes = new SwitchOnTimes();
   const after: Command[] = [];
-  const handler = new CommandHandler(client, topics, () => snap, { controls: ALL, expectations, switchOnTimes, afterCommand: c => after.push(c), ...extra });
-  const view = (): Snapshot => expectations.apply(switchOnTimes.apply(snap));
+  const handler = new CommandHandler(client, topics, () => snap, { controls: ALL, expectations, afterCommand: c => after.push(c), ...extra });
+  const view = (): Snapshot => expectations.apply(snap);
   const lockState = (): unknown => {
     const d = view().devices.get(nuki.id)!;
     return buildState(d, specsFor(d, false, ALL)).door_lock;
   };
-  return { handler, view, lockState, after, switchOnTimes, posts: () => panel.requests.filter(r => r.method === 'POST') };
+  return { handler, view, lockState, after, posts: () => panel.requests.filter(r => r.method === 'POST') };
 };
 
 describe('lock states', () => {
@@ -100,51 +99,15 @@ describe('lock states', () => {
   });
 });
 
-describe('switch-on time', () => {
-  it('is a number entity kept by the daemon and goes with the next "on"', async () => {
-    const { handler, view, posts, switchOnTimes } = await setup();
-    const shown = (): any => {
-      const d = view().devices.get(plug.id)!;
-      return { specs: specsFor(d, false, ALL), state: buildState(d, specsFor(d, false, ALL)) };
-    };
-    expect(shown().state).toEqual({ relay: 'OFF', pd: 0 });
-    const number: any = (buildDiscovery(topics, view().devices.get(plug.id)!, shown().specs).components as any).pd;
-    expect(number).toMatchObject({ platform: 'number', min: 0, max: 180, entity_category: 'config', unit_of_measurement: 'min', command_topic: 'lupusec2ha/lupusec/RF_aa11/cmd/pd' });
-
+describe('switch-on time (removed in 0.5.3)', () => {
+  it('is no entity any more and the "pd" command is ignored', async () => {
+    const { handler, view, posts } = await setup();
+    const d = view().devices.get(plug.id)!;
+    expect(buildState(d, specsFor(d, false, ALL))).toEqual({ relay: 'OFF' });
+    expect(Object.keys(buildDiscovery(topics, d, specsFor(d, false, ALL)).components as object)).toEqual(['relay']);
     await handler.handle('lupusec2ha/lupusec/RF_aa11/cmd/pd', '30');
-    expect(posts()).toHaveLength(0); // nothing is sent to the panel yet
-    expect(shown().state.pd).toBe(30);
     await handler.handle('lupusec2ha/lupusec/RF_aa11/cmd/power', 'ON');
-    await handler.handle('lupusec2ha/lupusec/RF_aa11/cmd/power', 'OFF');
-    const execs = posts().map(r => decodeURIComponent(r.body));
-    expect(execs[0]).toBe('exec=a=1&z=12&sw=on&pd=:1800');
-    expect(execs[1]).toBe('exec=a=1&z=12&sw=off&pd=');
-
-    await handler.handle('lupusec2ha/lupusec/RF_aa11/cmd/pd', '0');
-    expect(switchOnTimes.get('RF_aa11')).toBe(0);
-    for (const bad of ['-1', '181', 'abc', '']) await handler.handle('lupusec2ha/lupusec/RF_aa11/cmd/pd', bad);
-    expect(switchOnTimes.get('RF_aa11')).toBe(0);
-    // a device that cannot be timed
-    await handler.handle('lupusec2ha/lupusec/NK_1ba3d1e4/cmd/pd', '5');
-    expect(switchOnTimes.get('NK_1ba3d1e4')).toBe(0);
-  });
-
-  it('survives a restart through the retained state, unless it was set anew', () => {
-    const store = new SwitchOnTimes();
-    store.restore('RF_aa11', 45);
-    store.restore('RF_bb22', 0);
-    store.restore('RF_cc33', 999);
-    expect([store.get('RF_aa11'), store.get('RF_bb22'), store.get('RF_cc33')]).toEqual([45, 0, 0]);
-    store.set('RF_dd44', 10);
-    store.restore('RF_dd44', 60);
-    expect(store.get('RF_dd44')).toBe(10);
-  });
-
-  it('applies to colours of a light too', async () => {
-    const { handler, posts } = await setup();
-    await handler.handle('lupusec2ha/lupusec/ZS_2a4f01/cmd/pd', '2');
-    await handler.handle('lupusec2ha/lupusec/ZS_2a4f01/cmd/colortemp', '2200');
-    expect(decodeURIComponent(posts()[0]!.body)).toContain('hue=-1,-1,500,-1,-1&pd=:120');
+    expect(posts().map(r => decodeURIComponent(r.body))).toEqual(['exec=a=1&z=12&sw=on&pd=']);
   });
 });
 

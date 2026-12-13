@@ -12,7 +12,7 @@ Ein Gerät wird in HA über `<Bereich>-<Zone, 3 Stellen>-<Typ, 2 Stellen>` erkan
 
 | Gerät | HA-Entität | Befehle |
 |---|---|---|
-| Funksteckdose, Power Switch, Dimmer, Hue | `switch` / `light` + `number` „Switch-on time“ | an/aus; Helligkeit; Hue: Farbe (HS) und Farbtemperatur (2200–6500 K); Einschaltdauer 0–180 min |
+| Funksteckdose, Power Switch, Dimmer, Hue | `switch` / `light` | an/aus; Helligkeit; Hue: Farbe (HS) und Farbtemperatur (2200–6500 K) |
 | Rolladenrelais | `cover` | auf, zu, stopp (Position unbekannt, Anzeige angenommen) |
 | Heizkörperthermostat | `climate` + `number` „Temperature offset“ | Solltemperatur (4,5–30 °C, 0,5er-Schritte), Modus off/heat/auto, Offset −2,5 bis 2,5 °C |
 | Nuki | `lock` + Button "Open door" | verriegeln, entriegeln, Tür öffnen |
@@ -33,13 +33,12 @@ Bedeutung der drei Zustände und Befehle: `locked` = verriegelt (Befehl Verriege
 
 ## Befehlsfluss
 
-- Topics: `lupusec2ha/<instanz>/<geräte-id>/cmd/<name>`; Namen: `power`, `brightness`, `color`, `colortemp`, `pd`, `shutter`, `setpoint`, `offset`, `thermomode`, `lock`, `ir`, `arm1`, `arm2`.
+- Topics: `lupusec2ha/<instanz>/<geräte-id>/cmd/<name>`; Namen: `power`, `brightness`, `color`, `colortemp`, `shutter`, `setpoint`, `offset`, `thermomode`, `lock`, `ir`, `arm1`, `arm2`.
 - Retained Befehle werden ignoriert.
 - **Zwei Spuren (ab 0.5.0):** Die Zentrale bedient mehrere Verbindungen gleichzeitig (gemessen an der XT2 Plus, siehe unten). Statusabfragen laufen streng nacheinander auf einer Verbindung, Befehle daneben auf bis zu vier eigenen. Befehle verschiedener Geräte laufen gleichzeitig, Befehle desselben Geräts nacheinander in der Reihenfolge ihres Eingangs.
 - Helligkeit, Farbe, Farbtemperatur, Solltemperatur, Offset und Ein/Aus werden sofort gesendet. Läuft für dasselbe Gerät und denselben Wert noch ein Befehl, wird nur der neueste Wert gemerkt und danach gesendet; ein gleicher wartender Wert entfällt. Das "an", das HA direkt nach einem Helligkeits- oder Farbwert schickt, entfällt, und ein "aus" verwirft wartende Helligkeits- und Farbwerte des Geräts. (Den Modus `debounce` und die Optionen `EXEC_MODE`/`EXEC_DELAY_MS` gibt es seit 0.5.0 nicht mehr.)
 - **Verfall:** Ein Befehl, der nicht binnen 10 s gestartet werden konnte, wird verworfen und nicht verspätet ausgeführt (Nuki: 20 s, weil ein Schlossbefehl auf den vorigen warten muss).
 - **Nuki:** Die Zentrale antwortet erst, wenn das Schloss fertig ist (gemessen 9,7 bis 13,8 s). Eine Anfrage darf 30 s dauern. Meldet die Zentrale nicht `result=1`, wird im Sekundentakt wiederholt, höchstens 10 Mal und höchstens 30 s lang.
-- **Einschaltdauer (`pd`):** Die Zentrale speichert sie nicht. Der Daemon merkt sie sich je Gerät, schickt sie mit jedem "an" (auch mit Farbe und Farbtemperatur) mit und liest sie nach einem Neustart aus dem eigenen, im Broker gehaltenen Zustand wieder ein.
 
 ## Erwartungswerte (kein Flackern)
 
