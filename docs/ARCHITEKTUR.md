@@ -8,7 +8,7 @@ Basis ist der Code des ioBroker-Adapters `iobroker.lupusec` v2.0.8 (gleicher Aut
 | Thema | Entscheidung |
 |---|---|
 | Architektur | TypeScript-Daemon + MQTT Discovery (Variante A), zusätzlich dünne HA-Add-on-Hülle (Variante B) aus demselben Code und Image |
-| Repo | GitHub `schmupu/lupusec2ha` (öffentlich) ist die Quelle; bis 24.12.2026 Gitea mit Push-Spiegel nach GitHub |
+| Repo | GitHub `schmupu/lupusec2ha` (öffentlich) |
 | Webcams | gestrichen (kein Stream-Transport über MQTT; Kameras direkt in HA einbinden) |
 | SMS über die Zentrale | gestrichen |
 | `apple_home_a1/a2` (yahka) | gestrichen (HA hat eine eigene HomeKit-Bridge) |

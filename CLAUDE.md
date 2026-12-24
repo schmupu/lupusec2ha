@@ -3,13 +3,13 @@
 ## 1. Schreibregel (wichtigste Regel, gilt immer)
 
 Geschrieben wird **ausschließlich** in `schmupu/lupusec2ha` (GitHub). Dieses Repo
-ist die Quelle, nicht mehr Gitea.
+ist die Quelle.
 
 Diese Repos dürfen **nicht** verändert werden, nur gelesen:
 
 - `schmupu/lupusec2ha-integration` (GitHub)
 - `schmupu/ioBroker.lupusec` (GitHub)
-- alle Gitea-Repos, auch das frühere Quell-Repo `docker/lupusec2ha`
+- alle Gitea-Repos
 
 Verboten sind dort Commits, Pushes, Branches, Tags, Issues und Pull Requests.
 Das gilt auch, wenn eine ältere Anleitung etwas anderes sagt.
