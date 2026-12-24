@@ -109,3 +109,17 @@ im Protokoll der Zentrale oder im Mapping der Geräte:
 1. Dort lesend prüfen, ob derselbe Fehler auch vorkommt.
 2. Den Nutzer auf das Ergebnis hinweisen, mit Datei und Stelle.
 3. Dort **nichts** ändern (Regel 1).
+
+## 10. Subagenten und Modellwahl
+
+- Das große Modell (z. B. Opus) plant, gibt Subagenten Ziel, betroffene Dateien und
+  Grenzen vor und prüft das Ergebnis.
+- Subagenten mit kleinerem Modell (z. B. Sonnet) nur für unkritische, klar abgegrenzte
+  Aufgaben: Suchen im Code, Doku und Übersetzungen, Testdaten, einfache Tests.
+- Kleine Aufgaben direkt erledigen, ohne Subagent.
+- **Nicht** an kleinere Modelle geben: Alarm, Schloss, Alarm-Code, Protokoll der
+  Zentrale, Mapping, `unique_id` und Keys, Zeitlogik und Erwartungswerte, Releases.
+- Subagenten pushen nicht, setzen keine Tags, ändern das Wiki nicht und schalten
+  nichts an der echten Zentrale.
+- Vor dem Commit liest das große Modell den Diff selbst und lässt Typprüfung und alle
+  Tests laufen. Die Zusammenfassung des Subagenten reicht nicht.
