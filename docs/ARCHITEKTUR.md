@@ -8,7 +8,7 @@ Basis ist der Code des ioBroker-Adapters `iobroker.lupusec` v2.0.8 (gleicher Aut
 | Thema | Entscheidung |
 |---|---|
 | Architektur | TypeScript-Daemon + MQTT Discovery (Variante A), zusätzlich dünne HA-Add-on-Hülle (Variante B) aus demselben Code und Image |
-| Repo | Gitea `docker/lupusec2ha`; Push-Spiegel nach GitHub `schmupu/lupusec2ha` für die Community |
+| Repo | GitHub `schmupu/lupusec2ha` (öffentlich) ist die Quelle; bis 24.12.2026 Gitea mit Push-Spiegel nach GitHub |
 | Webcams | gestrichen (kein Stream-Transport über MQTT; Kameras direkt in HA einbinden) |
 | SMS über die Zentrale | gestrichen |
 | `apple_home_a1/a2` (yahka) | gestrichen (HA hat eine eigene HomeKit-Bridge) |
@@ -172,7 +172,7 @@ Laufzeit-Einstellungen (später) als Konfigurations-Entitäten in HA: Poll-Inter
 1. **M1 – Lesen (fertig):** Client, Parser, Polling, Discovery für alle Sensor- und Zentrale-Entitäten.
 2. **M2 – Schreiben (fertig):** Alarmpanel, Schalter, Dimmer, Hue, Rollladen, Thermostat, Nuki und IR-Tasten. Live bestätigt bis auf den Rollladen (Bewegung nicht prüfbar). Zusätzlich: Erwartungswerte gegen Flackern, stabile Geräte-IDs (`<Bereich>-<Zone, 3 Stellen>-<Typ, 2 Stellen>`, zum Beispiel `1-046-74`; die Panel-ID steht als Hardware-Version), Aufräumen alter Discovery-Meldungen.
 3. **M3 – Verpackung (Dateien fertig):** Docker-Image und Compose laufen produktiv. Add-on-Hülle (`addon/lupusec2ha`) und Image-Workflow liegen im Repository, das Add-on läuft in HAOS (live bestätigt).
-4. **M4 – Community (fertig):** Push-Spiegel von Gitea nach `github.com/schmupu/lupusec2ha`, Add-on-Image über GitHub Actions (`ghcr.io/schmupu/lupusec2ha-addon`), CI, Issue-Vorlagen für Testberichte je Gerätetyp, MIT-Lizenz.
+4. **M4 – Community (fertig):** öffentliches Repo `github.com/schmupu/lupusec2ha`, Add-on-Image über GitHub Actions (`ghcr.io/schmupu/lupusec2ha-addon`), CI, Issue-Vorlagen für Testberichte je Gerätetyp, MIT-Lizenz.
 
 ## 11. Offene Punkte
 
